@@ -348,17 +348,19 @@ included (1,945 elements, truncated).
     the tree is the same on every reload. Groups are ordinary tree levels (domain → "6 subdomains" → each subdomain →
     "2 IPs" → …); opening or closing one re-runs the tree and animates there.
   - In Tree mode, anything that changes the tree (live update, expand, "show on graph", filter change, a
-    severity or label change) re-runs the layout and animates there; new nodes grow out of their parent. Only a
-    switch, a filter change and **Re-layout** fit the view. Otherwise the camera stays put and so does what you're
-    looking at: the new tree is shifted so the node you just expanded, collapsed or opened a path to keeps its exact place
-    on screen (with no such node, e.g. a live update, the node nearest the middle of the view does). Near the element cap ELK takes a few seconds; the
-    header says "laying out tree…" meanwhile, and only the latest run lands.
+    severity or label change) re-runs the layout; new nodes grow out of their parent. Only a switch, a filter change
+    and **Re-layout** fit the view and lay out the clean tree. Every other re-run **moves nothing already on the
+    canvas**, and the camera stays put: only the new nodes are placed, laid out under their parent as the tree would
+    lay them out, even where they overlap what's there (the analyst drags to make room, or presses Re-layout). A
+    new root keeps the clean tree's place, shifted so the node you acted on (else the one nearest the view's middle)
+    would stay put. Near the element cap ELK takes a few seconds; the header says "laying out tree…" meanwhile, and
+    only the latest run lands.
   - Dragging in Tree mode carries the node's whole subtree (descendants via parent edges; a shared node goes with
     whichever parent moves), also when the press lands mid-glide: the press ends the glide first. Tree positions are **never saved** and never pin anything; entering Tree remembers
-    each node's Force position and going back restores it. A node you drop stays where you dropped it through
-    every re-run (live update, expand, collapse) and a trip to Force and back; the tree lays its subtree out under
-    it, new nodes included. **Re-layout** snaps back to the clean tree and forgets every drop; so does a page reload
-    (drops live in the open page only). The mode is view-only URL state, `layout=tree`, never sent to the API.
+    each node's Force position and going back restores it. A node you drop stays where you dropped it (re-runs
+    move nothing anyway), and through a trip to Force and back the clean tree puts it back where you dropped it, its
+    subtree laid out under it. **Re-layout** snaps back to the clean tree and forgets every drop; so does a page
+    reload (drops live in the open page only). The mode is view-only URL state, `layout=tree`, never sent to the API.
 - **Feel** (nothing changes how the canvas draws mid-gesture):
   - Cytoscape runs with `textureOnViewport`, `hideEdgesOnViewport`, `hideLabelsOnViewport` and `motionBlur` off:
     edges and labels stay drawn while panning, zooming and dragging.
@@ -1097,3 +1099,4 @@ delete is one transaction with a record.
 | 2026-11-28 | **The lab's address is disposable for the mock wipe** (user, after the 6C-4 manual check: `pnpm mock` refused a workspace that only held lab port scans, though 6C-2/3/4's checklists promised it wouldn't). `isDisposableTarget` also accepts the lab's own address on the tools network (`labIp(toolsNetwork())`, 172.29.250.10 by default, following `REDWHALE_NET_SUBNET`) as an IP, a port on it or a URL on it: that address only ever reaches the lab container. Any other IP still needs `--force` |
 | 2026-11-28 | **Mid-glide grab (bugfix, `phase-graphfix`)**: grabbing a node while another (or the same) node glided moved only the pressed node in Tree mode. Momentum and the subtree drag both listen to `grab`; the subtree drag was bound first, so ending the old glide (its rest callback ends the subtree drag) tore down the drag just set up. `graph/drags.ts` now binds momentum first, then the subtree drag. Reported alongside: a Force drag snapping back after a scan did not reproduce (plain node, group member, Tree round trip); in Tree it is the documented re-run (2026-10-31), unchanged |
 | 2026-11-28 | **Tree drops are kept** (user, bugfix `phase-graphfix`). Supersedes the 2026-10-31 "any re-run (live update, expand, Re-layout) snaps manual tree drags back": a node dropped in Tree mode stays exactly where it was dropped through re-runs, with its subtree as the tree lays it out now shifted under it (nested drops placed ancestors first; dragging a parent carries the drops below it). Leaving for Force keeps each drop as its shift off the clean tree, re-applied when Tree comes back. The node nearest the view's middle that keeps a live update's view steady is never one a drop places. Re-layout forgets all drops. Still never saved (no API or schema change): a reload starts from the clean tree |
+| 2026-11-30 | **Tree re-runs move nothing already on the canvas** (user, bugfix `phase-graphfix2`): opening a group re-flowed the whole tree, so every other branch slid sideways. Now an expand, collapse or live update keeps every node a landed tree run placed exactly where it is (drags included); new nodes take their clean-tree place shifted with their nearest placed ancestor, so they fan out under their parent and may overlap neighbours: the analyst drags to make room (user's choice over pushing them down or nudging neighbours). New roots keep the clean place with the keep-in-place shift. A node a superseded run never placed is laid out by the next one. Re-layout, entering Tree and a filter change that replaces every node still give the clean tree (with drops; Re-layout forgets them). Supersedes the 2026-10-31 "the new tree is shifted so the expanded node keeps its place" for existing nodes |

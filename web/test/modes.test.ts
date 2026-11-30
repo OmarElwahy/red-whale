@@ -202,8 +202,6 @@ describe('Tree re-runs keep what the analyst is looking at in place', () => {
     const { diff, previous } = apply(more());
     await modes.afterDiff(diff, previous, 'a');
     expect(at('a')).toEqual(before);
-    // The rest of the tree did re-flow around it.
-    expect(at('dom')).not.toEqual(before);
   });
 
   test('with no anchor (a live update), the node nearest the middle of the view stays put', async () => {
@@ -387,5 +385,84 @@ describe('Tree: nodes the analyst dropped stay where they were dropped', () => {
     await modes.afterDiff(diff, previous);
     expect(at('a').y).toBeGreaterThan(at('dom').y);
     expect(at('a').y).toBeLessThan(at('url').y);
+  });
+});
+
+describe('Tree re-runs never move what is already on the canvas', () => {
+  /** Opening a group under `a`: five wide new children, each with a child of its own. */
+  const opened = () => {
+    const kids = ['k1', 'k2', 'k3', 'k4', 'k5'];
+    return toElements({
+      nodes: [...GRAPH.nodes, ...kids.map((id) => node(id)), ...kids.map((id) => node(`${id}-ip`, { type: 'ip' }))],
+      edges: [
+        ...GRAPH.edges,
+        ...kids.map((id) => edge('a', id)),
+        ...kids.map((id) => edge(id, `${id}-ip`, { relation: 'resolves_to' })),
+      ],
+    });
+  };
+  const all = () => new Map(cy.nodes().map((n) => [n.id(), { ...n.position() }]));
+  const expectAt = (p: { x: number; y: number }, q: { x: number; y: number } | undefined) => {
+    expect(p.x).toBeCloseTo(q?.x ?? NaN, 6);
+    expect(p.y).toBeCloseTo(q?.y ?? NaN, 6);
+  };
+
+  test('opening a group: every node already there stays exactly put; the new ones are laid out under it', async () => {
+    const { modes, apply, at } = setup();
+    await modes.switchTo('tree', new Map());
+    const before = all();
+    const { diff, previous } = apply(opened());
+    await modes.afterDiff(diff, previous, 'a');
+    for (const [id, p] of before) expectAt(at(id), p);
+    for (const k of ['k1', 'k2', 'k3', 'k4', 'k5']) {
+      expect(at(k).y).toBeGreaterThan(at('a').y);
+      expect(at(`${k}-ip`).y).toBeGreaterThan(at(k).y);
+    }
+    // Fanned out under the opened node, as the tree lays them out.
+    const xs = ['k1', 'k2', 'k3', 'k4', 'k5'].map((k) => at(k).x);
+    expect(Math.abs((Math.min(...xs) + Math.max(...xs)) / 2 - at('a').x)).toBeLessThan(60);
+  });
+
+  test('a live update (no anchor) and a collapse move nothing that stays either', async () => {
+    const { modes, apply, at } = setup();
+    await modes.switchTo('tree', new Map());
+    let step = apply(opened());
+    await modes.afterDiff(step.diff, step.previous);
+    const before = all();
+    step = apply(toElements(GRAPH)); // collapse: the new nodes go
+    await modes.afterDiff(step.diff, step.previous, 'a');
+    for (const id of ['dom', 'a', 'b', 'ip']) expectAt(at(id), before.get(id));
+  });
+
+  test('nodes from a run that never landed are still laid out by the next one, not left on their parent', async () => {
+    let calls = 0;
+    const slowFirst: TreeEngine = async (g) => {
+      calls++;
+      const out = await elk.layout(g);
+      if (calls === 2) await new Promise((r) => setTimeout(r, 30));
+      return out;
+    };
+    const { modes, apply, at } = setup({ engine: slowFirst });
+    await modes.switchTo('tree', new Map());
+    const one = apply(opened());
+    const first = modes.afterDiff(one.diff, one.previous, 'a'); // superseded
+    // A live update right after: one more node, while the first run is still out.
+    const more = opened();
+    more.push(...toElements({ nodes: [node('z')], edges: [edge('dom', 'z')] }));
+    const two = apply(more);
+    const second = modes.afterDiff(two.diff, two.previous);
+    await Promise.all([first, second]);
+    expect(at('k1').y).toBeGreaterThan(at('a').y);
+    expect(at('k1')).not.toEqual(at('a'));
+  });
+
+  test('Re-layout is the clean tree again', async () => {
+    const { modes, apply, at } = setup();
+    await modes.switchTo('tree', new Map());
+    const step = apply(opened());
+    await modes.afterDiff(step.diff, step.previous, 'a');
+    const kept = at('b');
+    await modes.relayout();
+    expect(at('b')).not.toEqual(kept);
   });
 });

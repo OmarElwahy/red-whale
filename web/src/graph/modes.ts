@@ -5,8 +5,9 @@
 // - Tree positions are never saved and never pin anything for Force.
 // - In Tree mode, any change to the tree's shape re-runs the layout and animates there; tree runs are async,
 //   and only the latest one lands (a newer run, Force mode or a destroyed canvas drops it).
-// - Nodes the analyst dropped in Tree mode stay where they were dropped through re-runs (and a trip to Force and
-//   back), their subtrees laid out under them; Re-layout forgets them.
+// - Tree re-runs (expand, collapse, live update) never move a node already on the canvas: new nodes are laid out
+//   under their parent, overlaps and all. Re-layout and entering Tree give the clean tree, where nodes the analyst
+//   dropped keep their place (through a trip to Force and back too); Re-layout forgets them.
 import type { Core, NodeSingular } from 'cytoscape';
 import type { LayoutMode } from '@/state/view';
 import type { ElementDiff } from './diff';
@@ -99,6 +100,11 @@ export class LayoutModes {
   /** Tree mode: where the last tree run put every node in the clean tree (before the analyst's drops). */
   private treeTargets = new Map<string, Position>();
   /**
+   * Tree mode: where every node a landed tree run placed is on screen (drops included). Re-runs keep these where they
+   * are; a node not here was never placed (new, or added by a run that never landed) and is laid out.
+   */
+  private shown = new Map<string, Position>();
+  /**
    * Tree mode: where the analyst dropped nodes (each carried its subtree). A re-run puts each one back there, with
    * its subtree laid out under it; Re-layout forgets them all. Kept for nodes that leave the canvas (a collapse),
    * so they come back where they were.
@@ -132,7 +138,11 @@ export class LayoutModes {
   /**
    * Lays the canvas out as a tree and animates there. Resolves when the result was applied or dropped.
    *
-   * Without `fit`, the camera stays put and so does what the analyst is looking at: the new tree is shifted so the
+   * With `fit` (Re-layout, entering Tree, a filter change that replaced every node) it is the clean tree, plus the
+   * analyst's drops. Without (an expand, a collapse, a live update), nothing already placed moves: only new nodes are
+   * laid out, under their parent, even where they overlap (`keepPlaced`); the analyst drags to make room.
+   *
+   * For new roots the camera stays put and so does what the analyst is looking at: the new tree is shifted so the
    * `anchor` (the node they just expanded or collapsed) keeps its place; with no usable anchor, the node nearest the
    * middle of the view does. A tree re-centers parents over their children, so otherwise the clicked group would
    * jump sideways on every expand, which reads as the camera moving. Tree positions are never saved, so the shift
@@ -156,7 +166,59 @@ export class LayoutModes {
     this.growing.clear();
     if (!fit) targets = this.keepInPlace(targets, anchor, fresh);
     this.treeTargets = targets;
-    animateTo(this.cy, this.withDrops(targets), { fit, duration: this.duration() });
+    const shown = fit ? this.withDrops(targets) : this.keepPlaced(targets);
+    this.shown = shown;
+    animateTo(this.cy, shown, { fit, duration: this.duration() });
+  }
+
+  /**
+   * A re-run that moves nothing already placed: placed nodes keep their place; a new node takes its place in the clean
+   * tree shifted the way its nearest placed ancestor was (so a group's new members fan out under it as the tree lays
+   * them out, whatever they overlap); a new node with no placed ancestor (a new root) keeps its clean place. Nothing
+   * placed yet (the first run lands): the clean tree with the drops.
+   */
+  private keepPlaced(clean: ReadonlyMap<string, Position>): Map<string, Position> {
+    if (this.shown.size === 0) return this.withDrops(clean);
+    const zero = { x: 0, y: 0 };
+    const memo = new Map<string, Position>();
+    const shiftOf = (id: string, path: Set<string>): Position => {
+      const known = memo.get(id);
+      if (known) return known;
+      const placed = this.shown.get(id);
+      const at = clean.get(id);
+      let found: Position | null = placed && at ? { x: placed.x - at.x, y: placed.y - at.y } : null;
+      if (!found) {
+        path.add(id);
+        const parents = this.cy
+          .getElementById(id)
+          .incomers()
+          .nodes()
+          .filter((p) => !p.hasClass('retiring') && !path.has(p.id()));
+        // A placed parent first, then the nearest placed ancestor through new ones.
+        const direct = parents.filter((p) => this.shown.has(p.id()))[0];
+        found = direct ? shiftOf(direct.id(), path) : null;
+        for (const p of parents) {
+          if (found) break;
+          const s = shiftOf(p.id(), path);
+          if (s !== zero) found = s;
+        }
+        path.delete(id);
+      }
+      const shift = found ?? zero;
+      memo.set(id, shift);
+      return shift;
+    };
+    const out = new Map<string, Position>();
+    for (const [id, p] of clean) {
+      const placed = this.shown.get(id);
+      if (placed) {
+        out.set(id, placed);
+        continue;
+      }
+      const d = shiftOf(id, new Set());
+      out.set(id, { x: p.x + d.x, y: p.y + d.y });
+    }
+    return out;
   }
 
   /** Tree mode: back to the clean tree, fitted (the Re-layout button). Forgets every drop. */
@@ -176,10 +238,13 @@ export class LayoutModes {
     const n = this.cy.getElementById(id);
     if (n.empty()) return;
     this.drops.set(id, { ...n.position() });
+    if (this.shown.has(id)) this.shown.set(id, { ...n.position() });
     n.successors()
       .nodes()
       .forEach((m) => {
         if (this.drops.has(m.id())) this.drops.set(m.id(), { ...m.position() });
+        // Re-runs keep placed nodes where they are now: the drag carried the whole subtree.
+        if (this.shown.has(m.id())) this.shown.set(m.id(), { ...m.position() });
       });
   }
 
@@ -359,6 +424,7 @@ export class LayoutModes {
     for (const [id, p] of this.forceSnapshot) remembered.set(id, p);
     this.forceSnapshot = new Map();
     this.treeTargets = new Map();
+    this.shown = new Map();
     animateTo(this.cy, forceTargets(this.cy, remembered, this.options.pinned), {
       fit: true,
       duration: this.duration(),
