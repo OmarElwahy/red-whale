@@ -28,8 +28,17 @@ Findings (url target; a port target is itself the port, and the vulnerabilities 
                                                        names one (the first; all of them in data.cves), else
                                                        testssl's id (without " <hostCert#N>"). OK, INFO and WARN
                                                        stay in raw.txt (the whole JSON).
+
+    Certificate -> subdomain expansion (url targets only): every SAN on the certificate that shares the target's
+    registrable domain becomes a finding too -- domain --has_subdomain--> subdomain (the existing relation,
+    data {source: "certificate-san", certificate: <fp>}), or a top-level `domain` node when the SAN *is* the
+    registrable domain itself. A wildcard SAN (*.example.com) names no host and is skipped (it stays listed in
+    the certificate's own data.sans). A SAN under a different registrable domain (shared CDN certificates list
+    hundreds of unrelated sites) is skipped too, but counted in the certificate's data as other_sans: N. The
+    target itself is never re-reported.
 On a port target testssl has no hostname, so `cert_trust` ("does not match supplied URI") is not reported: testssl
-itself warns that trust results are wrong for a bare IP.
+itself warns that trust results are wrong for a bare IP. For the same reason the SAN expansion above only runs for
+url targets: a port target gives psl.registrable() nothing to compare against.
 No TLS on the port, a closed/refused port, or a name that doesn't resolve: `failed` with that reason, no findings.
 """
 
@@ -43,7 +52,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
-from redwhale_tool import log, main, port_value  # noqa: E402
+from redwhale_tool import log, main, port_value, clean_host  # noqa: E402
+from psl import PublicSuffixList  # noqa: E402
 
 TOOL = "testssl"
 TESTSSL = "/opt/testssl/testssl.sh"  # absolute: the pinned release (tools/tls/Dockerfile)
@@ -63,6 +73,18 @@ NO_ADDRESS = re.compile(r"CMDLINE_IP|no ip ?v?[46]? ?address|can't resolve|could
 CERT_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$")
 PORT_TARGET = re.compile(r"^(\[[0-9A-Fa-f:.]+\]|[0-9.]+|[0-9A-Fa-f:]+):(\d{1,5})/(tcp|udp)$")
 MAX_FINDING_LEN = 300
+
+# Certificate -> subdomain expansion (see module docstring). Loaded once, lazily, from the repo's PSL data file.
+PSL_PATH = "/opt/redwhale/dns/data/public_suffix_list.dat"
+_psl = None
+
+
+def get_psl():
+    """The repo's Public Suffix List, loaded once and cached (tools/lib/psl.py)."""
+    global _psl
+    if _psl is None:
+        _psl = PublicSuffixList.load(PSL_PATH)
+    return _psl
 
 
 class Target:
@@ -202,6 +224,52 @@ def failure(items, t):
     return None
 
 
+def expand_sans(run, t, sans_raw):
+    """
+    Certificate -> subdomain expansion (url targets only; see module docstring).
+
+    Returns (other_sans_count, to_report) where to_report is a list of (name, is_apex, san_registrable) for
+    every SAN that shares the target's registrable domain, is not a wildcard, and is not the target itself.
+    other_sans_count is how many SANs belonged to a different registrable domain (shared/CDN certificates).
+    """
+    other_sans = 0
+    to_report = []
+    if t.type != "url":
+        return other_sans, to_report  # no hostname to compare against on a bare port target
+
+    psl = get_psl()
+    target_registrable = psl.registrable(t.host)
+    if not target_registrable:
+        return other_sans, to_report
+
+    seen = set()
+    for raw_san in sans_raw:
+        name = clean_host(raw_san)
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        if name.startswith("*"):
+            continue  # wildcard: names no host; stays in data.sans only
+        if name == t.host:
+            continue  # never report the target itself
+        san_registrable = psl.registrable(name)
+        if san_registrable != target_registrable:
+            other_sans += 1  # different company's domain (shared CDN cert, etc.) -- counted, not reported
+            continue
+        to_report.append((name, name == san_registrable, san_registrable))
+    return other_sans, to_report
+
+
+def report_sans(run, fp, to_report):
+    """Add the findings for expand_sans()'s in-scope SANs, now that the certificate node (fp) exists."""
+    for name, is_apex, san_registrable in to_report:
+        san_data = {"source": "certificate-san", "certificate": fp}
+        if is_apex:
+            run.add("domain", name, data=san_data)  # top-level: `domain` takes no parent in the contract
+        else:
+            run.add_subdomain(name, san_registrable, data=san_data)
+
+
 def parse(raw, run, target):
     try:
         t = Target(target, run.target_type)
@@ -260,17 +328,24 @@ def parse(raw, run, target):
         if port_node is None:
             continue
         chain = fields.get("cert_chain_of_trust") or {}
+        sans_raw = val("cert_subjectAltName").split() if val("cert_subjectAltName") not in ("", "--") else []
+
+        other_sans, to_report = expand_sans(run, t, sans_raw)
+
         data = {
             "subject": val("cert_commonName") or None,
-            "sans": val("cert_subjectAltName").split() if val("cert_subjectAltName") not in ("", "--") else [],
+            "sans": sans_raw,
             "issuer": val("cert_caIssuers") or None,
             "not_before": iso_utc(val("cert_notBefore")),
             "not_after": iso_utc(val("cert_notAfter")),
             "trusted": str(chain.get("severity")).upper() == "OK" if chain else None,
             "ip": ip,
+            "other_sans": other_sans or None,
         }
         run.add("certificate", fp, parent=port_node, relation="has_certificate",
                 data={k: v for k, v in data.items() if v is not None})
+
+        report_sans(run, fp, to_report)
 
     parent = ("url", target) if t.type == "url" else ("port", target)
     for base, n, severity, item in vulns:
