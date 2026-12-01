@@ -38,6 +38,19 @@
       }
     },
     {
+      "type": "subdomain",
+      "value": "elsewhere.northwind.example",
+      "parent": {
+        "type": "domain",
+        "value": "northwind.example"
+      },
+      "relation": "has_subdomain",
+      "data": {
+        "source": "certificate-san",
+        "certificate": "b17f047e99eb51cf4b801320e453f9031f3df2be1ef20f46330e6e7871d281f6"
+      }
+    },
+    {
       "type": "url",
       "value": "https://lab.northwind.example/",
       "parent": {
