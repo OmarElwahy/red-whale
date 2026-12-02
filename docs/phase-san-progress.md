@@ -21,12 +21,15 @@ Finishes Mohamed Anany's PR #1 (his commit `94421c8` kept as is, ours on top). B
    `pnpm tools:build` (all groups), `pnpm tools:check --all`, `pnpm test` green.
    Note: the lab e2e files race when the lab is down before `pnpm test` (each one starts and stops it); run
    `pnpm lab:up` first. Pre-existing, not from this branch.
-2. SAN unit tests (kept, wildcard, other domain, apex, duplicate, target skipped, port / IP target) + `san_results`.
+2. ✅ `Sans` tests in `test_testssl.py` (kept, wildcard, other domain, apex, duplicate, target skipped, PSL
+   registrable `co.uk`, port / IPv4 / IPv6 url targets not expanded); `san_results` in the certificate's data and the
+   IP guard in `run.py`; expected.json regenerated with `--update` (adds `san_results` only); tls image rebuilt.
 3. Lab certificate with SANs (lab, www, api, `*.redwhale.test`, `cdn.othercorp.example`) + new real testssl fixtures.
 4. Certificate side panel: SANs "on graph" (clickable) or "skipped" with the reason; web-dom test.
 5. Docs: tools/tls/README, architecture §11/§13, handoff, manual checklist below.
 
 ## Next action
 
-Step 2: in `tools/tls/testssl/test_testssl.py`, unit tests for `expand_sans`; add `san_results` and the IP guard in
-`run.py`.
+Step 3: `lab/Dockerfile` SANs (lab, www, api, `*.redwhale.test`, `cdn.othercorp.example`); `pnpm lab:down`, `pnpm lab:up`
+(rebuilds the lab image); capture `raw.json` (url) and `port.json` again in the tls image; anonymize as in NOTE.md;
+`pnpm tools:check testssl --update`; update the fixture tests and NOTE.md.

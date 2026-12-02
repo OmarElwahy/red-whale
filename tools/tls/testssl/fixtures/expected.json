@@ -22,7 +22,11 @@
         "not_before": "2026-11-03T09:13:00Z",
         "not_after": "2029-02-05T09:13:00Z",
         "trusted": false,
-        "ip": "198.18.0.10"
+        "ip": "198.18.0.10",
+        "san_results": {
+          "lab.northwind.example": "scan target",
+          "elsewhere.northwind.example": "subdomain"
+        }
       }
     },
     {

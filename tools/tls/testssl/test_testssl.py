@@ -37,12 +37,12 @@ def item(id_, finding, severity="INFO", ip=f"lab.northwind.example/{IP}", port="
     return {"id": id_, "ip": ip, "port": port, "severity": severity, "finding": finding, **extra}
 
 
-def cert_items(fp, suffix="", trusted=True, cn="lab.northwind.example"):
+def cert_items(fp, suffix="", trusted=True, cn="lab.northwind.example", sans=None):
     s = f" <hostCert#{suffix}>" if suffix else ""
     return [
         item(f"cert_fingerprintSHA256{s}", fp.upper()),
         item(f"cert_commonName{s}", cn, "OK"),
-        item(f"cert_subjectAltName{s}", f"{cn} *.{cn}"),
+        item(f"cert_subjectAltName{s}", f"{cn} *.{cn}" if sans is None else sans),
         item(f"cert_caIssuers{s}", "Example CA"),
         item(f"cert_notBefore{s}", "2026-01-02 03:04"),
         item(f"cert_notAfter{s}", "2027-01-02 03:04", "OK"),
@@ -122,7 +122,8 @@ class Parse(unittest.TestCase):
         self.assertEqual(cert["data"], {
             "subject": "lab.northwind.example", "sans": ["lab.northwind.example", "elsewhere.northwind.example"],
             "issuer": "lab.northwind.example", "not_before": "2026-11-03T09:13:00Z",
-            "not_after": "2029-02-05T09:13:00Z", "trusted": False, "ip": IP})
+            "not_after": "2029-02-05T09:13:00Z", "trusted": False, "ip": IP,
+            "san_results": {"lab.northwind.example": "scan target", "elsewhere.northwind.example": "subdomain"}})
         vulns = {f["value"]: f for f in by_type(run, "vulnerability")}
         self.assertEqual({v: f["severity"] for v, f in vulns.items()}, {
             "cipherlist_OBSOLETED": "low", "cert_chain_of_trust": "critical", "cert_extlifeSpan": "medium",
@@ -210,6 +211,76 @@ class Parse(unittest.TestCase):
         self.assertEqual(doc["status"], "failed")
         self.assertEqual(len(doc["errors"]), 1)
         self.assertIn("https://", doc["errors"][0])
+
+
+class Sans(unittest.TestCase):
+    """Certificate SAN -> subdomain expansion: same registrable domain only, the rest counted or skipped."""
+
+    def cert(self, sans, target=URL, target_type="url"):
+        run = parsed([item("service", "HTTP")] + cert_items(FP, sans=sans), target=target, target_type=target_type)
+        self.assertEqual(run.errors, [])
+        (cert,) = by_type(run, "certificate")
+        return run, cert["data"]
+
+    def test_same_registrable_domain_becomes_subdomains(self):
+        run, data = self.cert("lab.northwind.example www.northwind.example api.northwind.example")
+        self.assertEqual(by_type(run, "subdomain"), [
+            {"type": "subdomain", "value": name, "parent": {"type": "domain", "value": "northwind.example"},
+             "relation": "has_subdomain", "data": {"source": "certificate-san", "certificate": FP}}
+            for name in ("www.northwind.example", "api.northwind.example")
+        ])
+        self.assertEqual(data["san_results"], {"lab.northwind.example": "scan target",
+                                               "www.northwind.example": "subdomain",
+                                               "api.northwind.example": "subdomain"})
+        self.assertNotIn("other_sans", data)
+
+    def test_wildcard_is_skipped_not_counted(self):
+        run, data = self.cert("*.northwind.example *.lab.northwind.example")
+        self.assertEqual(by_type(run, "subdomain") + by_type(run, "domain"), [])
+        self.assertEqual(data["san_results"], {"*.northwind.example": "wildcard",
+                                               "*.lab.northwind.example": "wildcard"})
+        self.assertEqual(data["sans"], ["*.northwind.example", "*.lab.northwind.example"])
+        self.assertNotIn("other_sans", data)
+
+    def test_other_registrable_domain_is_counted_not_reported(self):
+        run, data = self.cert("cdn.othercorp.example othercorp.example shop.northwind.co.uk")
+        self.assertEqual(by_type(run, "subdomain") + by_type(run, "domain"), [])
+        self.assertEqual(data["other_sans"], 3)
+        self.assertEqual(set(data["san_results"].values()), {"other domain"})
+
+    def test_apex_is_a_top_level_domain(self):
+        run, data = self.cert("northwind.example")
+        self.assertEqual(by_type(run, "domain"), [
+            {"type": "domain", "value": "northwind.example",
+             "data": {"source": "certificate-san", "certificate": FP}}])
+        self.assertEqual(by_type(run, "subdomain"), [])
+        self.assertEqual(data["san_results"], {"northwind.example": "domain"})
+
+    def test_duplicates_count_once(self):
+        run, data = self.cert("WWW.northwind.example www.northwind.example. cdn.othercorp.example CDN.othercorp.example")
+        self.assertEqual([f["value"] for f in by_type(run, "subdomain")], ["www.northwind.example"])
+        self.assertEqual(data["other_sans"], 1)
+        self.assertEqual(list(data["san_results"]), ["www.northwind.example", "cdn.othercorp.example"])
+
+    def test_target_is_never_reported(self):
+        run, data = self.cert("lab.northwind.example LAB.northwind.example.")
+        self.assertEqual(by_type(run, "subdomain") + by_type(run, "domain"), [])
+        self.assertEqual(data["san_results"], {"lab.northwind.example": "scan target"})
+
+    def test_registrable_domain_comes_from_the_psl(self):
+        run, _ = self.cert("www.northwind.co.uk", target="https://lab.northwind.co.uk/")
+        (sub,) = by_type(run, "subdomain")
+        self.assertEqual(sub["parent"], {"type": "domain", "value": "northwind.co.uk"})
+
+    def test_port_and_ip_targets_are_not_expanded(self):
+        sans = "www.northwind.example northwind.example cdn.othercorp.example"
+        for target, target_type in ((PORT, "port"), (f"https://{IP}/", "url"), ("https://[2001:db8::1]/", "url")):
+            with self.subTest(target=target):
+                run, data = self.cert(sans, target=target, target_type=target_type)
+                self.assertEqual(by_type(run, "subdomain") + by_type(run, "domain"), [])
+                self.assertNotIn("san_results", data)
+                self.assertNotIn("other_sans", data)
+                self.assertEqual(data["sans"], sans.split())
 
 
 if __name__ == "__main__":

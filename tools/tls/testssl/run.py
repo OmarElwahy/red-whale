@@ -35,10 +35,11 @@ Findings (url target; a port target is itself the port, and the vulnerabilities 
     registrable domain itself. A wildcard SAN (*.example.com) names no host and is skipped (it stays listed in
     the certificate's own data.sans). A SAN under a different registrable domain (shared CDN certificates list
     hundreds of unrelated sites) is skipped too, but counted in the certificate's data as other_sans: N. The
-    target itself is never re-reported.
+    target itself is never re-reported. The certificate's data.san_results says what became of each SAN
+    (subdomain, domain, wildcard, other domain, scan target), for the side panel.
 On a port target testssl has no hostname, so `cert_trust` ("does not match supplied URI") is not reported: testssl
 itself warns that trust results are wrong for a bare IP. For the same reason the SAN expansion above only runs for
-url targets: a port target gives psl.registrable() nothing to compare against.
+url targets with a hostname: a port target (or https://<ip>/) gives psl.registrable() nothing to compare against.
 No TLS on the port, a closed/refused port, or a name that doesn't resolve: `failed` with that reason, no findings.
 """
 
@@ -227,38 +228,48 @@ def failure(items, t):
 
 def expand_sans(t, sans_raw):
     """
-    Certificate -> subdomain expansion (url targets only; see module docstring).
+    Certificate -> subdomain expansion (url targets with a hostname only; see module docstring).
 
-    Returns (other_sans_count, to_report) where to_report is a list of (name, is_apex, san_registrable) for
-    every SAN that shares the target's registrable domain, is not a wildcard, and is not the target itself.
-    other_sans_count is how many SANs belonged to a different registrable domain (shared/CDN certificates).
+    Returns (other_sans, to_report, results):
+      to_report   (name, is_apex, registrable) for every SAN that shares the target's registrable domain, is not a
+                  wildcard, and is not the target itself
+      other_sans  how many SANs belong to a different registrable domain (shared/CDN certificates)
+      results     {SAN (cleaned): "subdomain" | "domain" | "wildcard" | "other domain" | "scan target"} in
+                  certificate order, for the side panel; None when no expansion ran (port target, IP host)
     """
-    other_sans = 0
-    to_report = []
     if t.type != "url":
-        return other_sans, to_report  # no hostname to compare against on a bare port target
+        return 0, [], None  # no hostname to compare against on a bare port target
+    try:
+        ipaddress.ip_address(t.host)
+        return 0, [], None  # https://<ip>/: no registrable domain either
+    except ValueError:
+        pass
 
     psl = get_psl()
     target_registrable = psl.registrable(t.host)
     if not target_registrable:
-        return other_sans, to_report
+        return 0, [], None
 
-    seen = set()
+    other_sans, to_report, results = 0, [], {}
     for raw_san in sans_raw:
         name = clean_host(raw_san)
-        if not name or name in seen:
+        if not name or name in results:
             continue
-        seen.add(name)
         if name.startswith("*"):
-            continue  # wildcard: names no host; stays in data.sans only
+            results[name] = "wildcard"  # names no host; stays in data.sans only
+            continue
         if name == t.host:
-            continue  # never report the target itself
+            results[name] = "scan target"  # never re-reported
+            continue
         san_registrable = psl.registrable(name)
         if san_registrable != target_registrable:
-            other_sans += 1  # different company's domain (shared CDN cert, etc.) -- counted, not reported
+            other_sans += 1  # another company's domain (shared CDN certificate, etc.): counted, not reported
+            results[name] = "other domain"
             continue
-        to_report.append((name, name == san_registrable, san_registrable))
-    return other_sans, to_report
+        is_apex = name == san_registrable
+        results[name] = "domain" if is_apex else "subdomain"
+        to_report.append((name, is_apex, san_registrable))
+    return other_sans, to_report, results
 
 
 def report_sans(run, fp, to_report):
@@ -331,7 +342,7 @@ def parse(raw, run, target):
         chain = fields.get("cert_chain_of_trust") or {}
         sans_raw = val("cert_subjectAltName").split() if val("cert_subjectAltName") not in ("", "--") else []
 
-        other_sans, to_report = expand_sans(t, sans_raw)
+        other_sans, to_report, san_results = expand_sans(t, sans_raw)
 
         data = {
             "subject": val("cert_commonName") or None,
@@ -342,6 +353,7 @@ def parse(raw, run, target):
             "trusted": str(chain.get("severity")).upper() == "OK" if chain else None,
             "ip": ip,
             "other_sans": other_sans or None,
+            "san_results": san_results or None,
         }
         run.add("certificate", fp, parent=port_node, relation="has_certificate",
                 data={k: v for k, v in data.items() if v is not None})
