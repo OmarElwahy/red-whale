@@ -74,8 +74,9 @@ CERT_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$")
 PORT_TARGET = re.compile(r"^(\[[0-9A-Fa-f:.]+\]|[0-9.]+|[0-9A-Fa-f:]+):(\d{1,5})/(tcp|udp)$")
 MAX_FINDING_LEN = 300
 
-# Certificate -> subdomain expansion (see module docstring). Loaded once, lazily, from the repo's PSL data file.
-PSL_PATH = "/opt/redwhale/dns/data/public_suffix_list.dat"
+# Certificate -> subdomain expansion (see module docstring). Loaded once, lazily, from the bundled PSL, found
+# relative to this script (like takeover-check), so a host replay reads the same file as the image.
+PSL_PATH = Path(__file__).resolve().parents[2] / "lib" / "data" / "public_suffix_list.dat"
 _psl = None
 
 
@@ -224,7 +225,7 @@ def failure(items, t):
     return None
 
 
-def expand_sans(run, t, sans_raw):
+def expand_sans(t, sans_raw):
     """
     Certificate -> subdomain expansion (url targets only; see module docstring).
 
@@ -330,7 +331,7 @@ def parse(raw, run, target):
         chain = fields.get("cert_chain_of_trust") or {}
         sans_raw = val("cert_subjectAltName").split() if val("cert_subjectAltName") not in ("", "--") else []
 
-        other_sans, to_report = expand_sans(run, t, sans_raw)
+        other_sans, to_report = expand_sans(t, sans_raw)
 
         data = {
             "subject": val("cert_commonName") or None,

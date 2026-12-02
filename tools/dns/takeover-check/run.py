@@ -50,7 +50,7 @@ TOOL = "takeover-check"
 DNSX = "/usr/local/bin/dnsx"    # absolute: never whatever else is called dnsx on PATH
 WHOIS = "/usr/bin/whois"        # Debian's whois package, pinned in tools/dns/Dockerfile
 VERSION_COMMAND = None          # several programs and services; their versions are in the transcript's data
-DATA_DIR = HERE.parents[1] / "data"
+DATA_DIR = HERE.parents[2] / "lib" / "data"   # tools/lib/data: bundled, shared with testssl
 PSL_FILE = DATA_DIR / "public_suffix_list.dat"
 BOOTSTRAP_FILE = DATA_DIR / "dns.json"
 

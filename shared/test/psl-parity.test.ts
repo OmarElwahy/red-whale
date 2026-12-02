@@ -1,4 +1,4 @@
-// tools/lib/psl.py (the tools' Public Suffix List, bundled in tools/dns/data/) and the server's tldts must answer the
+// tools/lib/psl.py (the tools' Public Suffix List, bundled in tools/lib/data/) and the server's tldts must answer the
 // same for every vector in tools/lib/fixtures/psl_vectors.json (test_psl.py checks psl.py against the same file).
 // A failure after `pnpm tools:refresh-data` or a tldts bump says which side's list changed for which name.
 import { join } from 'node:path';

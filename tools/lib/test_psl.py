@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import psl  # noqa: E402
 
-PSL_FILE = os.path.join(HERE, "..", "dns", "data", "public_suffix_list.dat")
+PSL_FILE = os.path.join(HERE, "data", "public_suffix_list.dat")
 VECTORS = os.path.join(HERE, "fixtures", "psl_vectors.json")
 
 SMALL = """

@@ -9,8 +9,8 @@ WHOIS servers about registrations; never the target itself. No confirmation dial
 | `dnsx` | v1.3.1 (2026-08-31) | passive | domain, subdomain | none | system DNS resolver |
 | `takeover-check` | dnsx v1.3.1 + whois 5.6.3 (Debian) | passive | subdomain | none | system DNS resolver, RDAP servers (IANA bootstrap), WHOIS servers (fallback) |
 
-Bundled data (`data/`, see `data/README.md`): the Public Suffix List and IANA's RDAP bootstrap, refreshed only by
-`pnpm tools:refresh-data` (a refresh changes the image tag).
+Bundled data (`tools/lib/data/`, see its README): the Public Suffix List and IANA's RDAP bootstrap, refreshed only by
+`pnpm tools:refresh-data` (a refresh changes every image tag).
 
 ## dnsx
 
@@ -53,7 +53,7 @@ DNS, one name at a time (flags checked against `dnsx -h` of v1.3.1; dnsx prints 
 The second only when the first printed nothing (the end of the chain). At most 10 hops; a loop stops the chain.
 Without a system resolver the run is refused, like dnsx.
 
-Registrations: RDAP `GET <server>/domain/<domain>` (server from `data/dns.json`; redirects are not followed), or
+Registrations: RDAP `GET <server>/domain/<domain>` (server from `tools/lib/data/dns.json`; redirects are not followed), or
 `/usr/bin/whois <domain>` for a TLD with no RDAP service. Each domain once per run, ≥ 1 s between requests to one
 server, 2 retries with backoff. RDAP 404 is the only "not registered"; WHOIS gives a parsed expiry date or unknown.
 

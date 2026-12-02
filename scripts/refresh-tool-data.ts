@@ -1,13 +1,13 @@
-// pnpm tools:refresh-data: re-downloads the data files bundled with the `dns` tool group (tools/dns/data/) and
+// pnpm tools:refresh-data: re-downloads the data files bundled with the tool groups (tools/lib/data/) and
 // rewrites their README (source, fetch date, sha256). This is the only place they are downloaded: images copy them
-// from the build context (so a refresh changes the dns image's tag), and nothing fetches them at build or run time.
+// from the build context (tools/lib/ is in every group's, so a refresh changes every image's tag), and nothing fetches them at build or run time.
 // Works the same in PowerShell, cmd and bash (no shell features).
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'tools', 'dns', 'data');
+const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'tools', 'lib', 'data');
 
 interface Source {
   file: string;
@@ -21,7 +21,7 @@ const SOURCES: Source[] = [
   {
     file: 'public_suffix_list.dat',
     url: 'https://publicsuffix.org/list/public_suffix_list.dat',
-    what: 'Public Suffix List (ICANN and private sections), read by `tools/lib/psl.py`',
+    what: 'Public Suffix List (ICANN and private sections), read by `tools/lib/psl.py` (takeover-check, testssl)',
     check: (text) => {
       for (const marker of ['===BEGIN ICANN DOMAINS===', '===END ICANN DOMAINS===', '===BEGIN PRIVATE DOMAINS===', '===END PRIVATE DOMAINS===']) {
         if (!text.includes(marker)) throw new Error(`public_suffix_list.dat has no "${marker}" line: not the PSL?`);
@@ -66,11 +66,12 @@ async function main(): Promise<void> {
     console.log(`✓ ${source.file}  ${String(bytes.length)} bytes  sha256 ${sha}  (${version})`);
   }
   const readme = [
-    '# Bundled data for the `dns` tool group',
+    '# Bundled data for the tool groups',
     '',
     'Written by `pnpm tools:refresh-data` (`scripts/refresh-tool-data.ts`); do not edit by hand. That command is the',
-    'only place these files are downloaded: `pnpm tools:build dns` copies them into the image from the build context',
-    '(so refreshing them changes the image tag), and no tool fetches them at run time.',
+    'only place these files are downloaded: `pnpm tools:build` copies them into the images that use them (dns, tls)',
+    "from the build context; tools/lib/ is in every group's context, so refreshing them changes every image tag. No",
+    'tool fetches them at run time.',
     '',
     ...SOURCES.map((s) => `- \`${s.file}\`: ${s.what}.`),
     '',
@@ -79,12 +80,12 @@ async function main(): Promise<void> {
     ...rows,
     '',
     'After a refresh: `pnpm test` (the PSL parity vectors in `tools/lib/fixtures/psl_vectors.json` are checked against',
-    "both `psl.py` and the server's `tldts`), then `pnpm tools:build dns`. Fixtures don't change: each takeover-check",
+    "both `psl.py` and the server's `tldts`), then `pnpm tools:build`. Fixtures don't change: each takeover-check",
     'transcript carries the bootstrap entries its run used.',
     '',
   ].join('\n');
   writeFileSync(join(DATA_DIR, 'README.md'), readme);
-  console.log(`✓ ${join('tools', 'dns', 'data', 'README.md')}`);
+  console.log(`✓ ${join('tools', 'lib', 'data', 'README.md')}`);
 }
 
 main().catch((e: unknown) => {

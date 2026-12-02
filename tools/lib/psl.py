@@ -1,7 +1,7 @@
 """
 Public Suffix List, standard library only (https://publicsuffix.org/list/, the algorithm at /list/#list-format).
 
-    psl = PublicSuffixList.load("/opt/redwhale/dns/data/public_suffix_list.dat")
+    psl = PublicSuffixList.load("/opt/redwhale/lib/data/public_suffix_list.dat")
     psl.registrable("www.example.co.uk")            -> "example.co.uk"   (ICANN section only)
     psl.private_suffix("app.herokuapp.com")         -> "herokuapp.com"   (a name strictly below a PRIVATE rule)
 

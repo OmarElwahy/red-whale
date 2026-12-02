@@ -12,8 +12,8 @@
 # the install fails: bump WHOIS_VERSION to what `apt-cache policy whois` shows in this base image
 # (docs/architecture.md §13).
 #
-# dns/data/ (Public Suffix List, IANA RDAP bootstrap) is bundled from the build context, written only by
-# `pnpm tools:refresh-data`: refreshing it changes this image's tag. Nothing is fetched at build or run time.
+# lib/data/ (Public Suffix List, IANA RDAP bootstrap) is bundled from the build context, written only by
+# `pnpm tools:refresh-data`: refreshing it changes this image's tag (and every other group's: lib/ is in each context). Nothing is fetched at build or run time.
 ARG PYTHON_IMAGE=python:3.13-slim-trixie@sha256:ae14d4ce8771606477a81446e7ef429edd6762305fc50c84507c1041fa8285d1
 
 FROM ${PYTHON_IMAGE} AS fetch
@@ -40,6 +40,7 @@ RUN export DEBIAN_FRONTEND=noninteractive \
 COPY validate_output.py /opt/redwhale/validate_output.py
 COPY lib/redwhale_tool.py /opt/redwhale/lib/redwhale_tool.py
 COPY lib/psl.py /opt/redwhale/lib/psl.py
+COPY lib/data/ /opt/redwhale/lib/data/
 COPY dns/ /opt/redwhale/dns/
 ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1
 WORKDIR /tmp

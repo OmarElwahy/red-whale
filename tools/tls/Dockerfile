@@ -43,7 +43,7 @@ COPY --from=fetch /dist/testssl/ /opt/testssl/
 COPY validate_output.py /opt/redwhale/validate_output.py
 COPY lib/redwhale_tool.py /opt/redwhale/lib/redwhale_tool.py
 COPY lib/psl.py /opt/redwhale/lib/psl.py
-COPY dns/data/public_suffix_list.dat /opt/redwhale/dns/data/public_suffix_list.dat
+COPY lib/data/public_suffix_list.dat /opt/redwhale/lib/data/public_suffix_list.dat
 COPY tls/ /opt/redwhale/tls/
 ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1 TESTSSL_INSTALL_DIR=/opt/testssl
 WORKDIR /tmp

@@ -1,5 +1,5 @@
 * text=auto eol=lf
 
-# Bundled data (tools/dns/data): kept byte for byte, so its sha256 in the README holds on every OS
-tools/dns/data/*.dat -text
-tools/dns/data/*.json -text
+# Bundled data (tools/lib/data): kept byte for byte, so its sha256 in the README holds on every OS
+tools/lib/data/*.dat -text
+tools/lib/data/*.json -text
