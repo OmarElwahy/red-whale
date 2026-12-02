@@ -1,0 +1,12 @@
+{
+  "name": "sublist3r",
+  "group": "subdomain",
+  "label": "Sublist3r",
+  "description": "Sublist3r: subdomains from search engines only (no brute force, no port scan, no API keys).",
+  "mode": "passive",
+  "accepts": ["domain"],
+  "argv": ["python3", "-I", "/opt/redwhale/subdomain/sublist3r/run.py", "--target", "{target}", "--out", "/out"],
+  "timeoutSec": 300,
+  "external": ["Baidu", "Yahoo", "Bing", "Ask"],
+  "outputDir": "/out"
+}
