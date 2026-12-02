@@ -1,0 +1,12 @@
+{
+  "name": "amass",
+  "group": "subdomain",
+  "label": "amass",
+  "description": "OWASP Amass enum, passive mode only: subdomains from public data sources (no API keys, no brute force, no active techniques).",
+  "mode": "passive",
+  "accepts": ["domain"],
+  "argv": ["python3", "-I", "/opt/redwhale/subdomain/amass/run.py", "--target", "{target}", "--out", "/out"],
+  "timeoutSec": 900,
+  "external": [],
+  "outputDir": "/out"
+}
