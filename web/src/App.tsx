@@ -848,6 +848,7 @@ export function App() {
                   }
                 : undefined
             }
+            onPickNode={pickNode}
             onAction={(action) => {
               run(action, selected);
             }}

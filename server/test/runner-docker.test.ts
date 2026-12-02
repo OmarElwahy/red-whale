@@ -158,8 +158,10 @@ describe('tool catalog', () => {
     cpSync(TOOLS_DIR, dir, { recursive: true });
     return dir;
   }
+  // Copying tools/ takes ~0.3 s alone, but past the default 5 s when the whole suite has the CPU (Windows).
+  const COPY_TIMEOUT = 30_000;
 
-  test('the image tag follows the scripts, not fixtures or docs', () => {
+  test('the image tag follows the scripts, not fixtures or docs', { timeout: COPY_TIMEOUT }, () => {
     const dir = copyTools();
     const before = loadCatalog(dir).imageRef('subdomain');
     mkdirSync(join(dir, 'subdomain/subfinder/fixtures'), { recursive: true });
@@ -170,7 +172,7 @@ describe('tool catalog', () => {
     expect(loadCatalog(dir).imageRef('subdomain')).not.toBe(before);
   });
 
-  test('inconsistent definitions fail together, each named', () => {
+  test('inconsistent definitions fail together, each named', { timeout: COPY_TIMEOUT }, () => {
     const dir = copyTools();
     writeFileSync(join(dir, 'subdomain/subfinder/tool.json'), JSON.stringify({ name: 'subfinder2', group: 'ports' }));
     rmSync(join(dir, 'subdomain/crtsh'), { recursive: true });

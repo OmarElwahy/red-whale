@@ -1,4 +1,4 @@
-import { nodeDetailResponseSchema, nodePatchSchema } from '@redwhale/shared';
+import { nodeDetailResponseSchema, nodeId, nodePatchSchema } from '@redwhale/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -346,5 +346,93 @@ describe('group panel', () => {
   test('expand is disabled at the element limit', () => {
     renderPanel({ target: { ...agg, canLoadMore: false } });
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Expand' }).disabled).toBe(true);
+  });
+});
+
+describe('certificate panel: SANs', () => {
+  const FP = 'ab'.repeat(32);
+  const WWW = nodeId('subdomain', 'www.northwind.example');
+  const APEX = nodeId('domain', 'northwind.example');
+
+  function certApi(data: Record<string, unknown>) {
+    const base = makeDetail({ type: 'certificate', value: FP, label: FP });
+    const cert: NodeDetailResponse = { ...base, node: { ...base.node, data } };
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    const other = (id: string, type: 'subdomain' | 'domain', value: string): NodeDetailResponse => {
+      const d = makeDetail({ type, value, label: value });
+      return { ...d, node: { ...d.node, id } };
+    };
+    const known: Record<string, NodeDetailResponse> = {
+      [`/api/nodes/${ID}`]: cert,
+      [`/api/nodes/${WWW}`]: other(WWW, 'subdomain', 'www.northwind.example'),
+      [`/api/nodes/${APEX}`]: other(APEX, 'domain', 'northwind.example'),
+    };
+    const fetch = vi.fn((url: string) => {
+      const body = known[url];
+      return Promise.resolve(body ? json(body) : json({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetch);
+    return fetch;
+  }
+
+  test('reported SANs link to their node, or say it was deleted; skipped ones say why', async () => {
+    certApi({
+      sans: ['lab.northwind.example', 'www.northwind.example', 'api.northwind.example', 'northwind.example',
+        '*.northwind.example', 'cdn.othercorp.example'],
+      other_sans: 1,
+      san_results: {
+        'lab.northwind.example': 'scan target',
+        'www.northwind.example': 'subdomain',
+        'api.northwind.example': 'subdomain',
+        'northwind.example': 'domain',
+        '*.northwind.example': 'wildcard',
+        'cdn.othercorp.example': 'other domain',
+      },
+    });
+    const onPickNode = vi.fn();
+    renderPanel({ target: node(ID, { type: 'certificate', label: FP }), onPickNode });
+    const list = within(await screen.findByRole('list', { name: 'Certificate SANs' }));
+    expect(screen.getByRole('region', { name: 'SANs (6)' })).toBeTruthy();
+
+    fireEvent.click(await list.findByRole('button', { name: 'www.northwind.example' }));
+    expect(onPickNode).toHaveBeenCalledWith(WWW);
+    fireEvent.click(list.getByRole('button', { name: 'northwind.example' }));
+    expect(onPickNode).toHaveBeenLastCalledWith(APEX);
+    expect(list.getByText('on graph (subdomain)')).toBeTruthy();
+    expect(list.getByText('on graph (domain)')).toBeTruthy();
+
+    // api's node was deleted: no link, and it says so (a 404 isn't retried)
+    expect(await list.findByText('not on graph (deleted)')).toBeTruthy();
+    expect(list.queryByRole('button', { name: 'api.northwind.example' })).toBeNull();
+    expect(list.getByText('api.northwind.example')).toBeTruthy();
+
+    expect(list.getByText('skipped: the scan target itself')).toBeTruthy();
+    expect(list.getByText('skipped: a wildcard names no host')).toBeTruthy();
+    expect(list.getByText('skipped: another registrable domain')).toBeTruthy();
+    expect(list.getAllByRole('button')).toHaveLength(2);
+
+    // the Data section leaves out what the SANs section shows, and keeps the rest
+    const data = within(screen.getByRole('region', { name: 'Data' }));
+    expect(data.queryByText('san_results')).toBeNull();
+    expect(data.queryByText('sans')).toBeNull();
+    expect(data.getByText('other_sans')).toBeTruthy();
+  });
+
+  test('a certificate without san_results lists its SANs plainly', async () => {
+    const fetch = certApi({ sans: ['lab.northwind.example', '*.northwind.example'], issuer: 'Example CA' });
+    renderPanel({ target: node(ID, { type: 'certificate', label: FP }), onPickNode: vi.fn() });
+    const list = within(await screen.findByRole('list', { name: 'Certificate SANs' }));
+    expect(list.getByText('lab.northwind.example')).toBeTruthy();
+    expect(list.getByText('*.northwind.example')).toBeTruthy();
+    expect(list.queryAllByRole('button')).toHaveLength(0);
+    expect(screen.getByText('Not expanded into subdomains (a port target, or another tool).')).toBeTruthy();
+    expect(fetch).toHaveBeenCalledTimes(1); // nothing looked up
+  });
+
+  test('other node types never get a SANs section', async () => {
+    renderPanel();
+    await screen.findByText('(2 tools)');
+    expect(screen.queryByRole('list', { name: 'Certificate SANs' })).toBeNull();
   });
 });

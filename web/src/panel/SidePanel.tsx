@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { riskText } from '@/graph/icons';
 import { useUi } from '@/state/ui';
 import type { MenuAction } from '@/menu/items';
+import { CertificateSans, hasSans, SAN_KEYS } from './CertificateSans';
 import { formatTime, formatValue } from './format';
 import { NotesEditor } from './NotesEditor';
 import { ProvenanceTable } from './ProvenanceTable';
@@ -28,6 +29,8 @@ export interface SidePanelProps {
    * is why it can't be shown, or null when it can.
    */
   reveal?: { blocked: string | null; onReveal: () => void };
+  /** Select another node (a certificate's SAN that is on the graph). */
+  onPickNode?: (id: string) => void;
   onAction: (action: MenuAction) => void;
   onClose: () => void;
 }
@@ -143,7 +146,7 @@ function RevealSection({ blocked, onReveal }: NonNullable<SidePanelProps['reveal
   );
 }
 
-function NodePanel({ target, memberOf, reveal, onAction }: SidePanelProps & { target: GraphNode }) {
+function NodePanel({ target, memberOf, reveal, onPickNode, onAction }: SidePanelProps & { target: GraphNode }) {
   const detail = useNodeDetail(target.id);
   const patch = usePatchNode(target.id);
   const highlightScanId = useUi((s) => s.highlightScanId);
@@ -169,7 +172,8 @@ function NodePanel({ target, memberOf, reveal, onAction }: SidePanelProps & { ta
   };
   // One mutation serves both; show its error next to whichever field it was saving.
   const tagError = patch.variables?.tag !== undefined ? patch.error : null;
-  const data = Object.entries(node.data);
+  const sans = node.type === 'certificate' && hasSans(node.data);
+  const data = Object.entries(node.data).filter(([k]) => !(sans && (SAN_KEYS as readonly string[]).includes(k)));
 
   return (
     <>
@@ -245,6 +249,7 @@ function NodePanel({ target, memberOf, reveal, onAction }: SidePanelProps & { ta
           </dl>
         )}
       </Section>
+      {sans && <CertificateSans data={node.data} onPickNode={onPickNode} />}
       <Section title={`Provenance (${String(detail.data.observations.length)})`}>
         <ProvenanceTable observations={detail.data.observations} highlightScanId={highlightScanId} />
       </Section>

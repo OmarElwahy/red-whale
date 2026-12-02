@@ -21,7 +21,7 @@ import {
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import type { z } from 'zod';
-import { getJson, sendJson } from './client';
+import { ApiError, getJson, sendJson } from './client';
 import { graphSearchParams, queryKeys, withParams } from './query';
 
 export type NodeDetailResponse = z.infer<typeof nodeDetailResponseSchema>;
@@ -140,6 +140,8 @@ export function useNodeDetail(id: string | null): UseQueryResult<NodeDetailRespo
     queryKey: queryKeys.node(id ?? ''),
     queryFn: ({ signal }) => getJson(path('/api/nodes', id ?? ''), nodeDetailResponseSchema, { signal }),
     enabled: id !== null,
+    // a deleted node stays deleted: say so at once (the certificate panel asks about nodes that may be gone)
+    retry: (failures, error) => !(error instanceof ApiError && error.status === 404) && failures < 1,
   });
 }
 

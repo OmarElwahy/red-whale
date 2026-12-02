@@ -32,10 +32,17 @@ Finishes Mohamed Anany's PR #1 (his commit `94421c8` kept as is, ours on top). B
    `cert_trust` (kept for url targets). testssl e2e checks the SAN expansion through ingest. Lab and tls images rebuilt.
    Flaky once in a full run, passes alone and on rerun: `runner-docker.test.ts` "the image tag follows the scripts"
    (copies tools/ while parallel Python tests write `__pycache__`; not from this branch).
-4. Certificate side panel: SANs "on graph" (clickable) or "skipped" with the reason; web-dom test.
+4. ✅ Certificate side panel (`web/src/panel/CertificateSans.tsx`): a "SANs" section from `data.san_results`. A
+   reported SAN computes its node ID (`nodeId(type, name)`) and asks `GET /api/nodes/:id`: on the graph → a link that
+   selects it (`onPickNode`, the same pick as the edge panel's ends); 404 → "not on graph (deleted)". Skipped SANs
+   give the reason. No `san_results` → plain SAN list ("not expanded"). The Data section leaves out `sans` and
+   `san_results` there. `useNodeDetail` no longer retries a 404. Tests in `web/test/panel.test.tsx`.
+   `runner-docker.test.ts`: the two tests that copy tools/ get a 30 s timeout (0.3 s alone, past 5 s under the full
+   suite; not the bundled data's hashing, measured). Still flaky in full runs, not from this branch: katana e2e counts
+   every `GET / 301` in the lab log, including other e2e files' requests at the same time.
 5. Docs: tools/tls/README, architecture §11/§13, handoff, manual checklist below.
 
 ## Next action
 
-Step 4: certificate SAN section in `web/src/panel/SidePanel.tsx` from `data.san_results` (on graph → clickable,
-deleted → "not on graph", skipped → reason); plain list when there is no `san_results`; test in `web/test/panel.test.tsx`.
+Step 5: docs: `tools/tls/README.md` (SAN expansion, `san_results`, port-target drops), architecture §11/§13 (bundled
+data path, decision-log row), handoff (status row), and a manual checklist in this file.
