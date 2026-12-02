@@ -15,6 +15,8 @@ checksum, so the hash is the one computed from the download; other bytes fail th
 OpenSSL build (`bin/openssl.Linux.x86_64`, `1.0.2-bad`, with the old protocols and ciphers it needs to test for),
 passed with `--openssl`; the base image's `/usr/bin/openssl` 3.5 is its second one (TLS 1.3). Debian packages at
 exact versions: procps, bsdextrautils (hexdump), bind9-dnsutils (dig), gawk. **No curl, wget or socat** in the image.
+The bundled Public Suffix List (`tools/lib/data/`, refreshed only by `pnpm tools:refresh-data`) and `tools/lib/psl.py`
+are copied in for the SAN expansion; run.py finds the list relative to itself, so a host replay reads the same file.
 
 Command (flags checked against `testssl.sh --help` of 3.2.5), as `run.py` builds it:
 
@@ -45,20 +47,35 @@ Findings (url target; a port target *is* the port, and everything hangs off it):
 ```
 ip --has_port--> ip:port/tcp --serves--> url                 the address and port testssl tested (httpx's chain: they merge)
 ip:port/tcp --has_certificate--> certificate                 value: SHA-256 fingerprint, lowercase hex
+domain --has_subdomain--> subdomain                         a SAN under the target's registrable domain (url targets)
 url (or the port) --has_vulnerability--> vulnerability       every result of severity LOW or higher
 ```
 
-- **certificate** data: `subject` (the CN; testssl gives no full subject), `sans` (list; wildcards kept as written:
-  SANs as subdomain findings are a later phase), `issuer`, `not_before`/`not_after` (UTC, `YYYY-MM-DDTHH:MM:00Z`),
-  `trusted` (testssl's chain of trust is OK), `ip`. A server with an RSA and an ECDSA certificate gives two.
+- **certificate** data: `subject` (the CN; testssl gives no full subject), `sans` (list, as written), `issuer`, `not_before`/`not_after` (UTC, `YYYY-MM-DDTHH:MM:00Z`),
+  `trusted` (testssl's chain of trust is OK), `ip`, and for an expanded url target `other_sans` (how many SANs
+  belong to another registrable domain; left out when 0) and `san_results` (below). A server with an RSA and an
+  ECDSA certificate gives two.
+- **Certificate → subdomain expansion** (url targets with a hostname only; a port target or `https://<ip>/` has
+  nothing to compare against). Each SAN, cleaned (lowercase, no trailing dot) and counted once, is compared with the
+  target host's ICANN registrable domain (`tools/lib/psl.py`):
+  - under the same registrable domain → a `subdomain` under its `domain` (`has_subdomain`), or a top-level `domain`
+    when the SAN is the registrable domain itself; data `source: "certificate-san"`, `certificate` (fingerprint);
+  - a wildcard (`*.example.com`) names no host: skipped;
+  - another registrable domain (a shared/CDN certificate can list hundreds of unrelated sites): skipped, counted in
+    `other_sans`;
+  - the target host itself: skipped (it is the scan target).
+  `san_results` records each SAN's outcome in certificate order: `subdomain`, `domain`, `wildcard`,
+  `other domain` or `scan target`. The side panel lists the SANs from it: reported ones link to their node (or say
+  it was deleted), skipped ones give the reason. The SANs found are not put in scope: scope rules decide that.
 - **vulnerability:** value = the CVE testssl names (the first; all of them in `data.cves`), else testssl's id
   (`cert_chain_of_trust`, `cipherlist_OBSOLETED`, … without ` <hostCert#N>`). Severity LOW/MEDIUM/HIGH/CRITICAL →
   low…critical. data: `id`, `finding`, `cwe`, `ip`, `certificate` (the fingerprint, when the result is about one of
   several certificates). OK, INFO and WARN results are not findings; raw.txt keeps testssl's whole JSON.
-- **Port targets drop `cert_trust`:** without a hostname testssl compares the certificate with the IP and reports
-  "does not match supplied URI" (HIGH), and warns itself that trust results are wrong for a bare IP.
+- **Port targets drop `cert_trust` and `cert_trust_wildcard`:** without a hostname testssl compares the certificate
+  with the IP and reports "does not match supplied URI" (HIGH), plus "trust is via wildcard" (LOW) on a wildcard
+  certificate, and warns itself that trust results are wrong for a bare IP. On a url target both are kept.
 - The url's host is not linked to the ip (`resolves_to`): that needs to know whether the host is a domain or a
-  subdomain (the Public Suffix List, in the dns image). httpx and dnsx make that link; the port node is the same.
+  subdomain, and the link is a DNS fact testssl doesn't report. httpx and dnsx make it; the port node is the same.
 - **Failures** (`failed`, nothing but the scan ingested): "no TLS service on <host:port>" (plain HTTP or anything
   else on the port), "can't connect to <host:port>: closed, refused or filtered", "<host> did not resolve: no
   address through the system resolver", or testssl's own FATAL message.
@@ -67,7 +84,8 @@ url (or the port) --has_vulnerability--> vulnerability       every result of sev
 e2e tests; it is never in `tool.json`.
 
 Try it safely against the local lab (`lab/README.md`): `https://lab.redwhale.test/` (a self-signed certificate,
-TLS 1.2 + 1.3, CBC ciphers: five LOW+ results), `172.29.250.10:443/tcp`, and `172.29.250.10:8080/tcp` (no TLS).
+TLS 1.2 + 1.3, CBC ciphers: five LOW+ results; SANs `www`, `api` and `elsewhere` become subdomains, the wildcard
+and `cdn.othercorp.example` are skipped), `172.29.250.10:443/tcp`, and `172.29.250.10:8080/tcp` (no TLS).
 
 Fixtures: real lab captures (`testssl/fixtures/NOTE.md`); `pnpm tools:check testssl`.
 

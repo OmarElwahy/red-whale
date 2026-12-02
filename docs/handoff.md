@@ -36,6 +36,11 @@ merge each, in that order) after Claude Code ran their manual checklists on `pha
 `docs/phase-6c7-progress.md`). Still mine: the checklists' **real-target steps** (see Open items). The phase branches
 are kept on GitHub. 6D starts from `main`.
 
+**phase-san** (from `main`, not merged; 2026-12-02): Mohamed Anany's PR #1 (testssl certificate SAN → subdomain
+expansion) finished as our own branch; I close #1. Claude Code's steps are done and green; the manual checklist in
+`docs/phase-san-progress.md` is mine. It moves the bundled PSL + RDAP bootstrap to `tools/lib/data/`, so **every
+tool image must be rebuilt** (`pnpm tools:build`), and the lab certificate changed (`pnpm lab:up` rebuilds it).
+
 | Phase | What | Status |
 |---|---|---|
 | 1–4 | Monorepo + contract + IDs; SQLite + idempotent ingest + confidence; mock data + API + server-side aggregation; graph UI, side panel, provenance, tags/notes | ✅ done |
@@ -55,6 +60,7 @@ are kept on GitHub. 6D starts from `main`.
 | 6C-5 | `urls` group (URL discovery): gau (passive, domain/subdomain: Wayback, Common Crawl, OTX, one run per provider so each URL's source is known, target host only, `serves`, ≤ 5,000, a failed provider → partial) and katana (active, url: same host only, depth 2, links + JavaScript, GET only, no redirects, no `-kf`, `has_url` from the page it was found on); one static-extension list; lab crawl site; no contract change | ✅ done (on main) |
 | 6C-6 | `vuln` group (vulnerability scanning): nuclei (active, url) with pinned templates v10.5.1 baked in, HTTP only, tags cve/misconfig/exposure/tech/takeover minus intrusive/dos/fuzz/bruteforce/default-login/osint/ssrf/oast/proxy (~6,500 templates, ~11,000 requests at 5/s, `-mt 55m` in a 3600 s job), `-ni -dr -duc`, no outside contact; `tech` → technology, the rest → vulnerability (CVE or template ID) under the matched URL; extracted values masked; lab fake `/.git/config` + `/.env`; no contract change; **every tool image must be rebuilt** (shared lib changed) | ✅ done (on main) |
 | 6C-7 | wafw00f in `http` (active, url; pip `--require-hashes` venv; 2–7 GETs with attack-looking test strings, no redirects; named WAF → technology, generic → `generic-waf`, none → success) and new group `tls` with testssl.sh 3.2.5 (active, https url or tcp port; `-p -s -S -U`, `--ip one`, `--nodns min`, no `--phone-out`/curl; ip → port → certificate, port serves url, every LOW+ result → vulnerability; no TLS/closed/unresolvable → failed with the reason); lab fake WAF on `/waf/`; no contract change; **rebuild `http` and `tls`** | ✅ done (on main) |
+| san | testssl: certificate SANs under the target's registrable domain → `subdomain`/`domain` findings (wildcards, other domains, the target skipped; `other_sans`, `san_results`); url targets with a hostname only; port targets also drop `cert_trust_wildcard`; side panel lists a certificate's SANs (on graph → clickable, else the reason); bundled data in `tools/lib/data/`; lab certificate has more SANs; no contract or schema change; **rebuild every image** | ✅ done, not merged (manual check mine) |
 | graphfix | Tree mode: a dropped node stays where it was dropped through tool runs / expand / collapse (its subtree laid out under it; Re-layout clears drops); grabbing a node while another glides now carries the grabbed node's subtree. Force never had the snap-back. No API or schema change | ✅ done (on main) |
 
 ## How I work with Claude Code
@@ -88,6 +94,10 @@ are kept on GitHub. 6D starts from `main`.
   where it was dropped through every re-run and a trip to Force and back; its subtree (new nodes too) is laid out under
   it; Re-layout forgets all drops; still never saved (a reload starts clean). A press mid-glide ends the glide before
   the subtree drag starts (momentum bound before the subtree drag, `graph/drags.ts`).
+- **Certificate SANs (san):** testssl reports only SANs under the target's ICANN registrable domain (CDN certificates
+  list hundreds of other companies' sites: counted, never nodes); wildcards name no host; nothing is put in scope.
+  The certificate's `san_results` says what became of each SAN, so the UI never repeats the PSL rules. Bundled data
+  lives once in `tools/lib/data/` (every group's build context; a refresh changes every image tag).
 - **Mocks:** `pnpm mock` = showcase (`showcase.example`, ~80 nodes), `pnpm mock:large` = big graph; both wipe the DB,
   seed a scope, and refuse a DB holding a real scan unless `--force`.
 - **Scope (6A):** default deny, exclude wins, `*.example.com` ≠ `example.com`; a domain never puts its IPs in scope;
@@ -155,9 +165,12 @@ are kept on GitHub. 6D starts from `main`.
   `pnpm lab:up` print "up to date").
 - **Intrusive-tools question (open):** nuclei's `cve` set still holds state-changing checks not tagged `intrusive` (e.g. CVE-2022-1388's `POST /mgmt/tm/util/bash`; `rce`, `file-upload` tags).
 - **Takeover, later:** HTTP fingerprints of cloud services ("NoSuchBucket", "No such app"), TLS certificate expiry
-  (testssl's certificate nodes now carry `not_after`; certificate SANs as subdomain findings are also later).
+  (testssl's certificate nodes now carry `not_after`; certificate SANs as subdomain findings: phase-san).
   An in-scope domain with no checked subdomain never shows its own expiry (takeover-check takes subdomains only):
   maybe domain rows later.
+- **phase-san manual checklist** (`docs/phase-san-progress.md`), then merge. Known flaky in full `pnpm test` runs, not
+  from phase-san: the lab e2e files race when the lab is down first (run `pnpm lab:up`), and katana's e2e counts
+  other e2e files' `GET / 301` lines in the shared lab log.
 - **Teammates' real scripts** not yet tested end to end (`pnpm tools:check` → run in the group → check the graph).
 - **Technology spelling:** `tech_value()` fixes case/spaces, but different tools still name things differently
   (`iis` vs `microsoft-iis`), so corroboration can silently fail: maybe an alias table later.

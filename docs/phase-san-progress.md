@@ -40,9 +40,38 @@ Finishes Mohamed Anany's PR #1 (his commit `94421c8` kept as is, ours on top). B
    `runner-docker.test.ts`: the two tests that copy tools/ get a 30 s timeout (0.3 s alone, past 5 s under the full
    suite; not the bundled data's hashing, measured). Still flaky in full runs, not from this branch: katana e2e counts
    every `GET / 301` in the lab log, including other e2e files' requests at the same time.
-5. Docs: tools/tls/README, architecture §11/§13, handoff, manual checklist below.
+5. ✅ Docs: `tools/tls/README.md` (expansion rules, `other_sans`, `san_results`, port-target drops), `tools/dns/README.md`,
+   architecture §11 (tls summary, bundled data path) and §13 (three rows), handoff (status, table row, key decision,
+   open items), `lab/README.md`. Checked in the rebuilt images: dns finds `lib/data/` (PSL + bootstrap) at
+   takeover-check's new `DATA_DIR`, tls finds the PSL at testssl's `PSL_PATH`.
+
+## Manual checklist (yours)
+
+PowerShell, from the repo root. Docker Desktop running.
+
+1. `git switch phase-san`, then `pnpm tools:build`: all seven groups build new tags (bundled data moved into lib/).
+2. `pnpm lab:down`, then `pnpm lab:up`: it rebuilds the lab image (new certificate).
+3. `pnpm tools:check --all`: all 14 pass, including testssl and takeover-check.
+4. `pnpm test` (with the lab up, see the note in step 1): green.
+5. `pnpm dev`. Scope panel: include domain `lab.redwhale.test` and ip `172.29.250.10`; passive-only off.
+6. Add or select the url `https://lab.redwhale.test/` and run testssl (confirm the active run). When it finishes:
+   - the graph has domain `redwhale.test` with subdomains `www`, `api` and `elsewhere` (`has_subdomain`); no node for
+     `*.redwhale.test`, `cdn.othercorp.example` or `othercorp.example`;
+   - the three subdomains are out of scope (scope rules aren't changed by the expansion);
+   - a subdomain's provenance shows testssl with data `source: certificate-san` and the certificate's fingerprint.
+7. Select the certificate node: a "SANs (6)" section. `www`, `api`, `elsewhere` say "on graph (subdomain)" and
+   selecting one jumps to it (also when it is inside a collapsed group); `lab` "skipped: the scan target itself",
+   the wildcard "skipped: a wildcard names no host", `cdn.othercorp.example` "skipped: another registrable domain".
+   The Data section shows `other_sans` 1 and no `sans` / `san_results` rows.
+8. Delete `api.redwhale.test` (context menu → Delete), select the certificate again: `api` says
+   "not on graph (deleted)" at once, with no link.
+9. Run testssl on the port `172.29.250.10:443/tcp`: no `cert_trust` or `cert_trust_wildcard` vulnerability under
+   the port, and no new domain or subdomain nodes.
+10. A takeover check on any subdomain still runs (passive; it reads the bundled data from its new place). Only on a
+    target you're authorized to test, or skip: the image check in step 5 above covers the path.
+11. `pnpm tools:refresh-data` (optional, downloads): writes `tools/lib/data/` and its README; `git status` shows
+    changes only there. Then `git checkout tools/lib/data` if you don't want the refresh.
 
 ## Next action
 
-Step 5: docs: `tools/tls/README.md` (SAN expansion, `san_results`, port-target drops), architecture §11/§13 (bundled
-data path, decision-log row), handoff (status row), and a manual checklist in this file.
+All five steps done; the manual checklist above is yours. Then merge `phase-san` (yours) and close PR #1.

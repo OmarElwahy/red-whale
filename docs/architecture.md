@@ -780,7 +780,8 @@ matched at (its own `url` node, `has_url` from the target); extracted values mas
 or a TCP `port`: `-p -s -S -U` (protocols, cipher categories, server defaults/certificate, known TLS flaws), never `-h`,
 STARTTLS or `--phone-out`, one address of the host (`--ip one`), DNS only A/AAAA through the system resolver
 (`--nodns min`); ip →`has_port` port →`has_certificate` certificate (SHA-256; subject, SANs, issuer, dates,
-trusted, ip), and for a url target port →`serves` url; every LOW+ result a `vulnerability` (CVE or testssl's id)
+trusted, ip), and for a url target port →`serves` url plus each certificate SAN under the target's registrable
+domain as domain →`has_subdomain` subdomain (wildcards, other domains and the target skipped; `san_results`); every LOW+ result a `vulnerability` (CVE or testssl's id)
 under the url/port; no TLS / closed / unresolvable → `failed` with that reason; `tools/tls/README.md`). Scripts that need
 the target's type call `main(..., needs_target_type=True)` and get `--target-type` (`{targetType}`), and their
 command builder is called as `command(target, target_type)` (6C-4; others keep `command(target)`); `tech_value(name,
@@ -794,7 +795,7 @@ contacts the target or the names in its chain.
   `-cname`). At most 10 hops; a loop, a longer chain, a public-suffix target or a DNS failure stops it with
   `run.error`. Each hop's rcode is kept.
 - **Registrations:** the ICANN registrable domain (`tools/lib/psl.py`) of the target and of every chain name outside
-  the target's own domain, each looked up once. RDAP from the bundled bootstrap (`tools/dns/data/dns.json`; longest
+  the target's own domain, each looked up once. RDAP from the bundled bootstrap (`tools/lib/data/dns.json`; longest
   entry, first `https://` URL): 200 → registered (expiry, registrar, creation), 404 → **not registered**, anything else
   (3xx, which is never followed; other statuses; timeouts; bad JSON) → unknown with a `reason`. A TLD without RDAP →
   the `whois` command (Debian package, pinned): a documented list of expiry labels and date formats → registered,
@@ -817,9 +818,9 @@ contacts the target or the names in its chain.
   transcript, its raw output. `parse()` re-runs the same logic (`investigate(target, net)`) against a `ReplayNet`
   built from it, so a live run and `--replay` produce findings through one code path, and a replay needs no network
   and no current bootstrap. Format and fixtures: `tools/dns/takeover-check/fixtures/NOTE.md`.
-- **Bundled data:** `tools/dns/data/` holds the Public Suffix List and the RDAP bootstrap with their fetch date and
-  sha256 (README). Only `pnpm tools:refresh-data` downloads them; they are in the dns build context, so a refresh
-  changes the image tag. `psl.py` (stdlib; ICANN and private sections apart; wildcards, exceptions, punycode) and the
+- **Bundled data:** `tools/lib/data/` holds the Public Suffix List and the RDAP bootstrap with their fetch date and
+  sha256 (README). Only `pnpm tools:refresh-data` downloads them; `tools/lib/` is in every group's build context, so a
+  refresh changes every image tag (the dns image copies both, the tls image the PSL). `psl.py` (stdlib; ICANN and private sections apart; wildcards, exceptions, punycode) and the
   server's `tldts` must agree on `tools/lib/fixtures/psl_vectors.json` (`test_psl.py`, `psl-parity.test.ts`).
 
 **Takeover watch** (TW-2, `server/src/takeover/`). Nothing is stored: `GET /takeover/watch` builds one row per
@@ -1097,3 +1098,6 @@ delete is one transaction with a record.
 | 2026-11-28 | **The lab's address is disposable for the mock wipe** (user, after the 6C-4 manual check: `pnpm mock` refused a workspace that only held lab port scans, though 6C-2/3/4's checklists promised it wouldn't). `isDisposableTarget` also accepts the lab's own address on the tools network (`labIp(toolsNetwork())`, 172.29.250.10 by default, following `REDWHALE_NET_SUBNET`) as an IP, a port on it or a URL on it: that address only ever reaches the lab container. Any other IP still needs `--force` |
 | 2026-11-28 | **Mid-glide grab (bugfix, `phase-graphfix`)**: grabbing a node while another (or the same) node glided moved only the pressed node in Tree mode. Momentum and the subtree drag both listen to `grab`; the subtree drag was bound first, so ending the old glide (its rest callback ends the subtree drag) tore down the drag just set up. `graph/drags.ts` now binds momentum first, then the subtree drag. Reported alongside: a Force drag snapping back after a scan did not reproduce (plain node, group member, Tree round trip); in Tree it is the documented re-run (2026-10-31), unchanged |
 | 2026-11-28 | **Tree drops are kept** (user, bugfix `phase-graphfix`). Supersedes the 2026-10-31 "any re-run (live update, expand, Re-layout) snaps manual tree drags back": a node dropped in Tree mode stays exactly where it was dropped through re-runs, with its subtree as the tree lays it out now shifted under it (nested drops placed ancestors first; dragging a parent carries the drops below it). Leaving for Force keeps each drop as its shift off the clean tree, re-applied when Tree comes back. The node nearest the view's middle that keeps a live update's view steady is never one a drop places. Re-layout forgets all drops. Still never saved (no API or schema change): a reload starts from the clean tree |
+| 2026-12-02 | **Bundled data moves to `tools/lib/data/`** (PR #1 review, `phase-san`): the tls image needs the PSL too, and `dns/data/` is outside its build context. One copy, in every group's context: **every image tag changed**. The refresh script, its README, `.gitignore`, `.gitattributes`, takeover-check's `DATA_DIR` and the dns Dockerfile follow; sha256s unchanged. Scripts find the data relative to themselves (host replays work) |
+| 2026-12-02 | **testssl certificate → subdomain expansion** (Mohamed Anany's PR #1, finished on `phase-san`): url targets with a hostname only; a SAN under the target's ICANN registrable domain → `subdomain` under its `domain` (`has_subdomain`, data `source: certificate-san`, `certificate`), the registrable domain itself → top-level `domain`; wildcards skipped; other registrable domains skipped and counted (`other_sans`); the target never re-reported. No contract change (the relation exists; certificate data is free-form) |
+| 2026-12-02 | **`san_results` on the certificate** (user): `{SAN: subdomain \| domain \| wildcard \| other domain \| scan target}`, so the side panel shows each SAN's outcome without repeating the PSL rules; reported SANs are looked up by node ID (`GET /api/nodes/:id`, a 404 = deleted, not retried). **`https://<ip>/` gets no expansion** (user): no registrable domain to compare. **Port targets also drop `cert_trust_wildcard`** ("trust is via wildcard", seen once the lab certificate got `*.redwhale.test`): no hostname, like `cert_trust` |
