@@ -5,12 +5,15 @@
 ARG NGINX_IMAGE=nginx:1.30.6-alpine@sha256:0e52bd054126cdc040b1276c0af347aeb02a41b9cfe305d6094767ac30e97949
 
 # The self-signed certificate is made here, at build time: no key is ever committed. openssl stays in this stage.
+# Its SANs exercise testssl's certificate -> subdomain expansion: lab (the scan target), www, api and elsewhere (the
+# redirect host, served by this same certificate) share the registrable domain; *.redwhale.test is a wildcard; and
+# cdn.othercorp.example is another company's domain (as on a shared certificate), counted but never reported.
 FROM ${NGINX_IMAGE} AS cert
 RUN apk add --no-cache openssl \
  && mkdir /cert \
  && openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
       -subj "/CN=lab.redwhale.test" \
-      -addext "subjectAltName=DNS:lab.redwhale.test,DNS:elsewhere.redwhale.test" \
+      -addext "subjectAltName=DNS:lab.redwhale.test,DNS:www.redwhale.test,DNS:api.redwhale.test,DNS:elsewhere.redwhale.test,DNS:*.redwhale.test,DNS:cdn.othercorp.example" \
       -keyout /cert/key.pem -out /cert/cert.pem
 
 FROM ${NGINX_IMAGE}

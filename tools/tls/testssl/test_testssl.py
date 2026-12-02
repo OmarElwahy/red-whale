@@ -14,7 +14,7 @@ import run as testssl  # noqa: E402
 URL = "https://lab.northwind.example/"
 PORT = "198.18.0.10:443/tcp"
 IP = "198.18.0.10"
-FP = "b17f047e99eb51cf4b801320e453f9031f3df2be1ef20f46330e6e7871d281f6"
+FP = "750e29c93a8329b1cd37a8f4e06881006048444212831122ad69f6e523207c3a"
 FIXTURES = os.path.join(HERE, "fixtures")
 
 
@@ -120,10 +120,22 @@ class Parse(unittest.TestCase):
         self.assertEqual((cert["value"], cert["relation"], cert["parent"]["value"]),
                          (FP, "has_certificate", f"{IP}:443/tcp"))
         self.assertEqual(cert["data"], {
-            "subject": "lab.northwind.example", "sans": ["lab.northwind.example", "elsewhere.northwind.example"],
-            "issuer": "lab.northwind.example", "not_before": "2026-11-03T09:13:00Z",
-            "not_after": "2029-02-05T09:13:00Z", "trusted": False, "ip": IP,
-            "san_results": {"lab.northwind.example": "scan target", "elsewhere.northwind.example": "subdomain"}})
+            "subject": "lab.northwind.example",
+            "sans": ["lab.northwind.example", "www.northwind.example", "api.northwind.example",
+                     "elsewhere.northwind.example", "*.northwind.example", "cdn.othercorp.example"],
+            "issuer": "lab.northwind.example", "not_before": "2026-12-02T00:05:00Z",
+            "not_after": "2029-03-06T00:05:00Z", "trusted": False, "ip": IP, "other_sans": 1,
+            "san_results": {"lab.northwind.example": "scan target", "www.northwind.example": "subdomain",
+                            "api.northwind.example": "subdomain", "elsewhere.northwind.example": "subdomain",
+                            "*.northwind.example": "wildcard", "cdn.othercorp.example": "other domain"}})
+        subs = by_type(run, "subdomain")
+        self.assertEqual([f["value"] for f in subs],
+                         ["www.northwind.example", "api.northwind.example", "elsewhere.northwind.example"])
+        for f in subs:
+            self.assertEqual((f["parent"], f["relation"], f["data"]),
+                             ({"type": "domain", "value": "northwind.example"}, "has_subdomain",
+                              {"source": "certificate-san", "certificate": FP}))
+        self.assertEqual(by_type(run, "domain"), [])
         vulns = {f["value"]: f for f in by_type(run, "vulnerability")}
         self.assertEqual({v: f["severity"] for v, f in vulns.items()}, {
             "cipherlist_OBSOLETED": "low", "cert_chain_of_trust": "critical", "cert_extlifeSpan": "medium",
@@ -147,12 +159,13 @@ class Parse(unittest.TestCase):
         (cert,) = by_type(run, "certificate")
         self.assertEqual(cert["parent"], {"type": "port", "value": PORT})
         vulns = by_type(run, "vulnerability")
-        self.assertNotIn("cert_trust", {f["value"] for f in vulns})
+        # both trust results need a hostname: "does not match supplied URI" and "trust is via wildcard"
+        self.assertFalse({"cert_trust", "cert_trust_wildcard"} & {f["value"] for f in vulns})
         self.assertEqual(len(vulns), 5)
         self.assertTrue(all(f["parent"] == {"type": "port", "value": PORT} for f in vulns))
         # on a url target, the same cert_trust HIGH would be reported
         run = parsed(fixture("port.json"), target=URL)
-        self.assertIn("cert_trust", {f["value"] for f in by_type(run, "vulnerability")})
+        self.assertLessEqual({"cert_trust", "cert_trust_wildcard"}, {f["value"] for f in by_type(run, "vulnerability")})
 
     def test_not_tls(self):
         run = parsed(fixture("not-tls.json"), target="198.18.0.10:8080/tcp", target_type="port",

@@ -6,7 +6,7 @@
   "findings": [
     {
       "type": "certificate",
-      "value": "b17f047e99eb51cf4b801320e453f9031f3df2be1ef20f46330e6e7871d281f6",
+      "value": "750e29c93a8329b1cd37a8f4e06881006048444212831122ad69f6e523207c3a",
       "parent": {
         "type": "port",
         "value": "198.18.0.10:443/tcp"
@@ -16,16 +16,25 @@
         "subject": "lab.northwind.example",
         "sans": [
           "lab.northwind.example",
-          "elsewhere.northwind.example"
+          "www.northwind.example",
+          "api.northwind.example",
+          "elsewhere.northwind.example",
+          "*.northwind.example",
+          "cdn.othercorp.example"
         ],
         "issuer": "lab.northwind.example",
-        "not_before": "2026-11-03T09:13:00Z",
-        "not_after": "2029-02-05T09:13:00Z",
+        "not_before": "2026-12-02T00:05:00Z",
+        "not_after": "2029-03-06T00:05:00Z",
         "trusted": false,
         "ip": "198.18.0.10",
+        "other_sans": 1,
         "san_results": {
           "lab.northwind.example": "scan target",
-          "elsewhere.northwind.example": "subdomain"
+          "www.northwind.example": "subdomain",
+          "api.northwind.example": "subdomain",
+          "elsewhere.northwind.example": "subdomain",
+          "*.northwind.example": "wildcard",
+          "cdn.othercorp.example": "other domain"
         }
       }
     },
@@ -43,6 +52,19 @@
     },
     {
       "type": "subdomain",
+      "value": "api.northwind.example",
+      "parent": {
+        "type": "domain",
+        "value": "northwind.example"
+      },
+      "relation": "has_subdomain",
+      "data": {
+        "source": "certificate-san",
+        "certificate": "750e29c93a8329b1cd37a8f4e06881006048444212831122ad69f6e523207c3a"
+      }
+    },
+    {
+      "type": "subdomain",
       "value": "elsewhere.northwind.example",
       "parent": {
         "type": "domain",
@@ -51,7 +73,20 @@
       "relation": "has_subdomain",
       "data": {
         "source": "certificate-san",
-        "certificate": "b17f047e99eb51cf4b801320e453f9031f3df2be1ef20f46330e6e7871d281f6"
+        "certificate": "750e29c93a8329b1cd37a8f4e06881006048444212831122ad69f6e523207c3a"
+      }
+    },
+    {
+      "type": "subdomain",
+      "value": "www.northwind.example",
+      "parent": {
+        "type": "domain",
+        "value": "northwind.example"
+      },
+      "relation": "has_subdomain",
+      "data": {
+        "source": "certificate-san",
+        "certificate": "750e29c93a8329b1cd37a8f4e06881006048444212831122ad69f6e523207c3a"
       }
     },
     {

@@ -37,8 +37,8 @@ Findings (url target; a port target is itself the port, and the vulnerabilities 
     hundreds of unrelated sites) is skipped too, but counted in the certificate's data as other_sans: N. The
     target itself is never re-reported. The certificate's data.san_results says what became of each SAN
     (subdomain, domain, wildcard, other domain, scan target), for the side panel.
-On a port target testssl has no hostname, so `cert_trust` ("does not match supplied URI") is not reported: testssl
-itself warns that trust results are wrong for a bare IP. For the same reason the SAN expansion above only runs for
+On a port target testssl has no hostname, so `cert_trust` ("does not match supplied URI") and `cert_trust_wildcard`
+("trust is via wildcard", on a wildcard certificate) are not reported: testssl itself warns that trust results are wrong for a bare IP. For the same reason the SAN expansion above only runs for
 url targets with a hostname: a port target (or https://<ip>/) gives psl.registrable() nothing to compare against.
 No TLS on the port, a closed/refused port, or a name that doesn't resolve: `failed` with that reason, no findings.
 """
@@ -362,7 +362,7 @@ def parse(raw, run, target):
 
     parent = ("url", target) if t.type == "url" else ("port", target)
     for base, n, severity, item in vulns:
-        if t.type == "port" and base == "cert_trust":
+        if t.type == "port" and base in ("cert_trust", "cert_trust_wildcard"):
             continue  # no hostname to check against: testssl's own cmdline_ip-target warning
         cves = sorted({c.upper() for c in str(item.get("cve") or "").split() if CVE_ID.match(c)})
         data = {"id": base, "finding": " ".join(str(item.get("finding") or "").split())[:MAX_FINDING_LEN]}

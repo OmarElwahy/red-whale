@@ -24,12 +24,18 @@ Finishes Mohamed Anany's PR #1 (his commit `94421c8` kept as is, ours on top). B
 2. ✅ `Sans` tests in `test_testssl.py` (kept, wildcard, other domain, apex, duplicate, target skipped, PSL
    registrable `co.uk`, port / IPv4 / IPv6 url targets not expanded); `san_results` in the certificate's data and the
    IP guard in `run.py`; expected.json regenerated with `--update` (adds `san_results` only); tls image rebuilt.
-3. Lab certificate with SANs (lab, www, api, `*.redwhale.test`, `cdn.othercorp.example`) + new real testssl fixtures.
+3. ✅ Lab certificate SANs: lab, www, api, elsewhere, `*.redwhale.test`, `cdn.othercorp.example`. `elsewhere` stays
+   on it: it is the lab's redirect host, served over HTTPS with this same certificate. `raw.json` and `port.json`
+   captured again in the tls image (anonymized as before; `cdn.othercorp.example` needs none); expected.json from
+   `--update` (www, api, elsewhere become subdomains). The new port capture showed `cert_trust_wildcard` LOW
+   ("trust is via wildcard") on a port target, where there is no hostname: run.py now drops it there like
+   `cert_trust` (kept for url targets). testssl e2e checks the SAN expansion through ingest. Lab and tls images rebuilt.
+   Flaky once in a full run, passes alone and on rerun: `runner-docker.test.ts` "the image tag follows the scripts"
+   (copies tools/ while parallel Python tests write `__pycache__`; not from this branch).
 4. Certificate side panel: SANs "on graph" (clickable) or "skipped" with the reason; web-dom test.
 5. Docs: tools/tls/README, architecture §11/§13, handoff, manual checklist below.
 
 ## Next action
 
-Step 3: `lab/Dockerfile` SANs (lab, www, api, `*.redwhale.test`, `cdn.othercorp.example`); `pnpm lab:down`, `pnpm lab:up`
-(rebuilds the lab image); capture `raw.json` (url) and `port.json` again in the tls image; anonymize as in NOTE.md;
-`pnpm tools:check testssl --update`; update the fixture tests and NOTE.md.
+Step 4: certificate SAN section in `web/src/panel/SidePanel.tsx` from `data.san_results` (on graph → clickable,
+deleted → "not on graph", skipped → reason); plain list when there is no `san_results`; test in `web/test/panel.test.tsx`.

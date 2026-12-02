@@ -241,7 +241,7 @@
               "ip"           : "198.18.0.10/198.18.0.10",
               "port"         : "443",
               "severity"     : "INFO",
-              "finding"      : "50FBEDAF7154C8EB2B1B7E4A2EC9CC60F21E5D02"
+              "finding"      : "78C4B53234CB8E6EF738D13488FB34D951B2CF88"
           }
 ,         {
               "id"           : "cert_serialNumberLen",
@@ -255,21 +255,21 @@
               "ip"           : "198.18.0.10/198.18.0.10",
               "port"         : "443",
               "severity"     : "INFO",
-              "finding"      : "A0FAB9A2844A746ADA8F86685E88B7027971D410"
+              "finding"      : "55582B1CDEC64CF47C3384FD6F1E0935B1546C82"
           }
 ,         {
               "id"           : "cert_fingerprintSHA256",
               "ip"           : "198.18.0.10/198.18.0.10",
               "port"         : "443",
               "severity"     : "INFO",
-              "finding"      : "B17F047E99EB51CF4B801320E453F9031F3DF2BE1EF20F46330E6E7871D281F6"
+              "finding"      : "750E29C93A8329B1CD37A8F4E06881006048444212831122AD69F6E523207C3A"
           }
 ,         {
               "id"           : "cert",
               "ip"           : "198.18.0.10/198.18.0.10",
               "port"         : "443",
               "severity"     : "INFO",
-              "finding"      : "-----BEGIN CERTIFICATE-----\nMIIDUjCCAjqgAwIBAgIUUPvtr3FUyOsrG35KLsnMYPIeXQIwDQYJKoZIhvcNAQELBQAwHDEaMBgGA1UEAwwRbGFiLnJlZHdoYWxlLnRlc3QwHhcNMjYxMTAzMDkxMzQwWhcNMjkwMjA1MDkxMzQwWjAcMRowGAYDVQQDDBFsYWIucmVkd2hhbGUudGVzdDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBALVOtIKvj+1OQMJFc/CuEnISi4aekTfPEEqqFKehL/iKfxfpLyfP5Z7DO4SAFBTMecljAq7POocF3Afseu7+3BFntalHEMMi/2VsgnTqsiq1EGUDwkLL52JQ40WmPY/1jEAHk8N7+bL4PmmZYN1hGDOoBFGkjG/7Czzx7v1Z4V+yNF2WJBR5/yxU/0MAb5MFVxeQ3OtLTx6dJXhChBO7bvwAVNwykkkdog8OXBQ8TGoL77lcalHlaz2udne1MmJC3k7AXVxJyokblkWxohchCiRn+vfPANqyCeF4vN24GvhBVQwImwFEvHuOrolaJFcu+xcYBIc8rPS0KZBnY0I8kJsCAwEAAaOBizCBiDAdBgNVHQ4EFgQU20lOMDIGBYTQql9YW/EbtSI8rlUwHwYDVR0jBBgwFoAU20lOMDIGBYTQql9YW/EbtSI8rlUwDwYDVR0TAQH/BAUwAwEB/zA1BgNVHREELjAsghFsYWIucmVkd2hhbGUudGVzdIIXZWxzZXdoZXJlLnJlZHdoYWxlLnRlc3QwDQYJKoZIhvcNAQELBQADggEBAHWTHDNC+sJqASeMEvWDHTXYGsktepdfuqu5mHOMbZPysVWoMg1kd2xffP3XuAVeSQMi9J2OnUCbtMKNk0fHjesT3m+UBVuAue45dxdol/v4GhtiYCwraicPy1We5ff2sBBkLJfoSi6nYnXuecd9AcSfA/SOXeA+Z60f6Y1L3o7oMXScv/7QkZn5LquNUjq5h6eiteasaSAYq5poX2w3d42i0+kshqXQN62TCS5kYIHJUacM261bQV5uwfX20olL5McoMFoaYZH+uoxd3jH2WkSwq4WYkzS/6vr1YdwDK8S+cC5tvrApw3c/P4QaY8ujDHn20Nh0GEG0zJd6al6KO4g=\n-----END CERTIFICATE-----"
+              "finding"      : "-----BEGIN CERTIFICATE-----\nMIIDoTCCAomgAwIBAgIUeMS1MjTLjm73ONE0iPs02VGyz4gwDQYJKoZIhvcNAQELBQAwHDEaMBgGA1UEAwwRbGFiLnJlZHdoYWxlLnRlc3QwHhcNMjYxMjAyMDAwNTE1WhcNMjkwMzA2MDAwNTE1WjAcMRowGAYDVQQDDBFsYWIucmVkd2hhbGUudGVzdDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAOgb7Lq+jE1WYYWodG7gD0I6taskbBYKm8xR724U1btqTP6VyZCrRiku9l6gM1LVynW1A1sBd+V4x8mCpCyMqFDK18t4INAVi4/JboVHFwGjJJEt65Y7zKsOXQdN4lLRreykiMSYIyrUFImQH9ga+o4Fa2g/hE5bC2M7uKcfs9RqiRkeJCGpvRn8HWB7yUW7Emy4E6gitn/Jd9bZjHBuoYpNAxsXdcI0ph61FNXow0tvldHQvvlfKFneJ0hIB8Q7xnX/nU6pI9ZYyvnOOVLyiFV0lwuWXFDVJbUaQEkRMJBelhs8ahryTv2QbzzsaGHcVQ5FvC4/YccxmvvdCIsA9scCAwEAAaOB2jCB1zAdBgNVHQ4EFgQUc5bNvRl7sNtTfAeJNdAzgaMqijQwHwYDVR0jBBgwFoAUc5bNvRl7sNtTfAeJNdAzgaMqijQwDwYDVR0TAQH/BAUwAwEB/zCBgwYDVR0RBHwweoIRbGFiLnJlZHdoYWxlLnRlc3SCEXd3dy5yZWR3aGFsZS50ZXN0ghFhcGkucmVkd2hhbGUudGVzdIIXZWxzZXdoZXJlLnJlZHdoYWxlLnRlc3SCDyoucmVkd2hhbGUudGVzdIIVY2RuLm90aGVyY29ycC5leGFtcGxlMA0GCSqGSIb3DQEBCwUAA4IBAQDPzvlvkIQg/zWWBNo3pOD2p72fYis9On9kASWN+Iim3B2W+Ml1yHA1eOPVdU1QjEuCiDupaK0Z5aymR74Lik8OyO0KQT6hjo8IiDnf4ewuaBEcVf3eO4flhfhCW1eTT/dNlUcl4swF6yTE+/RvGDYGo6y6Ws4FDqMjUYGhwj6KPdO1nebuP2XQb6djR7RpaP8JimZelJe7wU5+BjL8NA+0lyQTEg5AI5faOimluH6a1is1y2rib5dxGRFumuh7ib8jF1zGktCLcJ0TLwILK5fPT6ij6rSkOAdcdYX1euXRe+ZalPFkz/4tY4IWnPWtzgcMAY3M5MSrQaymbKBcIee4\n-----END CERTIFICATE-----"
           }
 ,         {
               "id"           : "cert_commonName",
@@ -290,7 +290,7 @@
               "ip"           : "198.18.0.10/198.18.0.10",
               "port"         : "443",
               "severity"     : "INFO",
-              "finding"      : "lab.northwind.example elsewhere.northwind.example"
+              "finding"      : "lab.northwind.example www.northwind.example api.northwind.example elsewhere.northwind.example *.northwind.example cdn.othercorp.example"
           }
 ,         {
               "id"           : "cert_trust",
@@ -298,6 +298,13 @@
               "port"         : "443",
               "severity"     : "HIGH",
               "finding"      : "certificate does not match supplied URI (same w/o SNI)"
+          }
+,         {
+              "id"           : "cert_trust_wildcard",
+              "ip"           : "198.18.0.10/198.18.0.10",
+              "port"         : "443",
+              "severity"     : "LOW",
+              "finding"      : "trust is via wildcard"
           }
 ,         {
               "id"           : "cert_chain_of_trust",
@@ -318,21 +325,21 @@
               "ip"           : "198.18.0.10/198.18.0.10",
               "port"         : "443",
               "severity"     : "OK",
-              "finding"      : "803 >= 60 days"
+              "finding"      : "824 >= 60 days"
           }
 ,         {
               "id"           : "cert_notBefore",
               "ip"           : "198.18.0.10/198.18.0.10",
               "port"         : "443",
               "severity"     : "INFO",
-              "finding"      : "2026-11-03 09:13"
+              "finding"      : "2026-12-02 00:05"
           }
 ,         {
               "id"           : "cert_notAfter",
               "ip"           : "198.18.0.10/198.18.0.10",
               "port"         : "443",
               "severity"     : "OK",
-              "finding"      : "2029-02-05 09:13"
+              "finding"      : "2029-03-06 00:05"
           }
 ,         {
               "id"           : "cert_extlifeSpan",
@@ -546,7 +553,7 @@
               "severity"     : "INFO",
               "cve"          : "CVE-2016-0800 CVE-2016-0703",
               "cwe"          : "CWE-310",
-              "finding"      : "Make sure you don't use this certificate elsewhere with SSLv2 enabled services, see https://search.censys.io/search?resource=hosts&virtual_hosts=INCLUDE&q=B17F047E99EB51CF4B801320E453F9031F3DF2BE1EF20F46330E6E7871D281F6"
+              "finding"      : "Make sure you don't use this certificate elsewhere with SSLv2 enabled services, see https://search.censys.io/search?resource=hosts&virtual_hosts=INCLUDE&q=750E29C93A8329B1CD37A8F4E06881006048444212831122AD69F6E523207C3A"
           }
 ,         {
               "id"           : "LOGJAM",

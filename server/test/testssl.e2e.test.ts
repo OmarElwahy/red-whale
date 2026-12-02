@@ -127,11 +127,27 @@ function expectUrlChain(r: Run): void {
   expect(edge(r, 'has_certificate', ['port', port], ['certificate', labFingerprint])).toBeDefined();
   expect(certData(r, labFingerprint)).toMatchObject({
     subject: LAB_HOST,
-    sans: [LAB_HOST, LAB_REDIRECT_HOST],
+    sans: [LAB_HOST, 'www.redwhale.test', 'api.redwhale.test', LAB_REDIRECT_HOST, '*.redwhale.test', 'cdn.othercorp.example'],
     issuer: LAB_HOST,
     trusted: false,
     ip,
+    other_sans: 1,
+    san_results: {
+      [LAB_HOST]: 'scan target',
+      'www.redwhale.test': 'subdomain',
+      'api.redwhale.test': 'subdomain',
+      [LAB_REDIRECT_HOST]: 'subdomain',
+      '*.redwhale.test': 'wildcard',
+      'cdn.othercorp.example': 'other domain',
+    },
   });
+  // the SANs that share the lab's registrable domain land on the graph; the wildcard and the other domain don't
+  for (const sub of ['www.redwhale.test', 'api.redwhale.test', LAB_REDIRECT_HOST]) {
+    expect(edge(r, 'has_subdomain', ['domain', 'redwhale.test'], ['subdomain', sub])).toBeDefined();
+  }
+  expect(nodeRow(r, 'subdomain', LAB_HOST)).toBeUndefined();
+  expect(nodeRow(r, 'subdomain', 'cdn.othercorp.example')).toBeUndefined();
+  expect(nodeRow(r, 'domain', 'othercorp.example')).toBeUndefined();
   expect(vulns(r)).toMatchObject({ cert_chain_of_trust: 'critical', cert_extlifeSpan: 'medium', cert_revocation: 'high' });
   expect(edge(r, 'has_vulnerability', ['url', HOME], ['vulnerability', 'cert_chain_of_trust'])).toBeDefined();
   // testssl's HTTP requests all went to the lab by its name (service detection; BREACH in the full run)
@@ -168,13 +184,16 @@ describe.skipIf(!ready)('testssl against the local lab (real Docker)', () => {
     expectUrlChain(r);
   }, 120_000);
 
-  test('fast: port target: certificate under the port, no SNI, no cert_trust', async () => {
+  test('fast: port target: certificate under the port, no SNI, no cert_trust, no SAN expansion', async () => {
     const port = `${labIp(network)}:443/tcp`;
     const r = await testssl(fast, 'port', port);
     expect(r.scan).toMatchObject({ status: 'success', errors: '[]' });
     expect(edge(r, 'has_certificate', ['port', port], ['certificate', labFingerprint])).toBeDefined();
     expect(edge(r, 'has_vulnerability', ['port', port], ['vulnerability', 'cert_chain_of_trust'])).toBeDefined();
     expect(nodeRow(r, 'vulnerability', 'cert_trust')).toBeUndefined();
+    expect(nodeRow(r, 'vulnerability', 'cert_trust_wildcard')).toBeUndefined();
+    expect(r.db.$client.prepare("SELECT COUNT(*) AS n FROM nodes WHERE type IN ('domain', 'subdomain')").get()).toEqual({ n: 0 });
+    expect(certData(r, labFingerprint)).not.toHaveProperty('san_results');
     expect(r.log.every((l) => l.startsWith(`host=${labIp(network)} `))).toBe(true);
   }, 120_000);
 
