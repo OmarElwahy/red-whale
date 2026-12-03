@@ -4,7 +4,7 @@ Paste this file into a new chat to continue where we left off. It holds the cont
 other docs. Source of truth for design details is still `docs/architecture.md` (incl. the decisions log, §13),
 `docs/contract.md` and `CLAUDE.md` — attach `docs/architecture.md` too if the question is technical.
 
-_Last updated: 2026-11-28_
+_Last updated: 2026-12-03_
 
 ## Who / what
 
@@ -30,11 +30,28 @@ Dropped: `cytoscape-expand-collapse` (groups are server-side).
 
 ## Status
 
-Main has everything through **6C-7**, plus **graphfix** (merged 2026-11-28 after my manual check; findings in
-`docs/phase-graphfix-progress.md`). 6C-4, TW-1, TW-2, 6C-5, 6C-6 and 6C-7 were merged on 2026-11-28 (one `--no-ff`
-merge each, in that order) after Claude Code ran their manual checklists on `phase-6c7`'s tip (results in
-`docs/phase-6c7-progress.md`). Still mine: the checklists' **real-target steps** (see Open items). The phase branches
-are kept on GitHub. 6D starts from `main`.
+**On main** (tip `5a57121`, nothing merged since 2026-11-28): everything through **6C-7**, plus **graphfix**. 6C-4,
+TW-1, TW-2, 6C-5, 6C-6 and 6C-7 were merged on 2026-11-28 (one `--no-ff` merge each, in that order) after Claude Code
+ran their manual checklists on `phase-6c7`'s tip (results in `docs/phase-6c7-progress.md`); graphfix after my own
+check. Still mine: the checklists' **real-target steps** (see Open items). Merged phase branches are kept on GitHub.
+
+**Open branches** (each cut from `main` at `5a57121`, independent of each other, pushed; all steps green; none merged):
+
+| Branch | Date | Waiting on | Notes |
+|---|---|---|---|
+| `phase-graphfix2` | 2026-11-30 | my check + merge | Tree: expand/collapse/live update move nothing on the canvas |
+| `phase-bugreport` | 2026-11-28 | my checklist (Claude Code ran steps 1, 2, 5) + merge | "Create report…" on finding nodes |
+| `phase-san` | 2026-12-02 | my checklist + merge, then close PR #1 | **rebuild every image** (bundled data moved to `tools/lib/data/`) and `pnpm lab:up` (new lab certificate) |
+| `phase-subtools` | 2026-12-03 | my checklist + merge, then close PR #2 | **rebuild `subdomain`** |
+| `phase-autohide` | 2026-12-03 | merge only (Claude Code ran the checklist in the browser: all 6 pass) | checked out in a second worktree, `D:\DEPI\Technical\Red Whale-autohide` |
+| `team-tool-template` | 2026-10-30 | nothing: stale | superseded by the template and `tools/lib` on main; safe to delete |
+
+Each branch edits this file too, so merges after the first conflict here: keep this version and re-apply the row's
+status. `phase-san` and `phase-subtools` both change tool images: run `pnpm tools:build` once both are merged.
+
+**Open PRs** (github.com/OmarElwahy/red-whale): **#1** Mohamed Anany, `feature/testssl-san-expansion` (testssl SAN
+expansion), finished as `phase-san`; **#2** Farah, `farah-amass-sublist3r` (amass + sublist3r), finished as
+`phase-subtools`. Both stay open until their branch is merged, then I close them (not merge).
 
 | Phase | What | Status |
 |---|---|---|
@@ -56,7 +73,22 @@ are kept on GitHub. 6D starts from `main`.
 | 6C-6 | `vuln` group (vulnerability scanning): nuclei (active, url) with pinned templates v10.5.1 baked in, HTTP only, tags cve/misconfig/exposure/tech/takeover minus intrusive/dos/fuzz/bruteforce/default-login/osint/ssrf/oast/proxy (~6,500 templates, ~11,000 requests at 5/s, `-mt 55m` in a 3600 s job), `-ni -dr -duc`, no outside contact; `tech` → technology, the rest → vulnerability (CVE or template ID) under the matched URL; extracted values masked; lab fake `/.git/config` + `/.env`; no contract change; **every tool image must be rebuilt** (shared lib changed) | ✅ done (on main) |
 | 6C-7 | wafw00f in `http` (active, url; pip `--require-hashes` venv; 2–7 GETs with attack-looking test strings, no redirects; named WAF → technology, generic → `generic-waf`, none → success) and new group `tls` with testssl.sh 3.2.5 (active, https url or tcp port; `-p -s -S -U`, `--ip one`, `--nodns min`, no `--phone-out`/curl; ip → port → certificate, port serves url, every LOW+ result → vulnerability; no TLS/closed/unresolvable → failed with the reason); lab fake WAF on `/waf/`; no contract change; **rebuild `http` and `tls`** | ✅ done (on main) |
 | graphfix | Tree mode: a dropped node stays where it was dropped through tool runs / expand / collapse (its subtree laid out under it; Re-layout clears drops); grabbing a node while another glides now carries the grabbed node's subtree. Force never had the snap-back. No API or schema change | ✅ done (on main) |
-| subtools | Farah's PR #2 finished: **amass v5.1.3** (passive: `amass enum` for the job's budget then `amass subs -names`; no `-active`/`-brute`/`-alts`; resolves through its built-in public resolvers, like dnsx resolves) and **sublist3r 1.0** (PyPI `--require-hashes` venv; Baidu, Yahoo, Bing, Ask, Netcraft; only Netcraft still returns names) in the `subdomain` group (six tools); new fixture mapping kept outside the repo; **rebuild `subdomain`** | 🔶 on `phase-subtools` (from main), not merged; PR #2 to be closed |
+| bugreport | "Create report…" on a vulnerability / secret / leak node (menu + side panel): the server drafts a bug-bounty report in Markdown from stored data (`GET /nodes/:id/report`), the dialog edits it with a live preview → Download .md / .html (self-contained) / Save as PDF… (print dialog) / Copy. Edits aren't saved. No schema change, no new dependency | 🔶 `phase-bugreport`, not merged; checklist mine |
+| graphfix2 | Tree mode: expand / collapse / live update never move a node already on the canvas; new nodes are laid out under their parent, overlaps allowed (drag to make room; Re-layout = clean tree) | 🔶 `phase-graphfix2`, not merged; check mine |
+| san | Mohamed's PR #1 finished: testssl certificate SANs under the target's registrable domain → `subdomain`/`domain` findings (wildcards, other domains, the target skipped; `other_sans`, `san_results`); url targets with a hostname only; port targets also drop `cert_trust_wildcard`; side panel lists a certificate's SANs (on graph → clickable, else the reason); bundled data in `tools/lib/data/`; lab certificate has more SANs; no contract or schema change; **rebuild every image** | 🔶 `phase-san`, not merged; checklist mine |
+| subtools | Farah's PR #2 finished: **amass v5.1.3** (passive: `amass enum` for the job's budget then `amass subs -names`; no `-active`/`-brute`/`-alts`; resolves through its built-in public resolvers, like dnsx resolves) and **sublist3r 1.0** (PyPI `--require-hashes` venv; Baidu, Yahoo, Bing, Ask, Netcraft; only Netcraft still returns names) in the `subdomain` group (six tools); new fixture mapping kept outside the repo; **rebuild `subdomain`** | 🔶 `phase-subtools`, not merged; checklist mine |
+| autohide | Automatic takeover checks hidden from the Jobs tab (still run as in TW-2): `GET /jobs?trigger=`, a "show automatic checks" toggle (off by default), runner chip and "Jobs (N)" count only manual runs (`autoRunning`/`autoQueued` in `/runner/status`, in the chip's tooltip). No schema change | 🟡 `phase-autohide`, checked (all pass), awaiting my merge |
+
+## Team tasks
+
+| Who | Task | State |
+|---|---|---|
+| Farah | amass + sublist3r in the `subdomain` group (PR #2) | Handed in 2026-12-02; finished by Claude Code on `phase-subtools` (pinning, parsers, fixtures, tests, docs). Waiting on my check; then close #2 |
+| Mohamed Anany | testssl certificate SANs → subdomain/domain nodes (PR #1) | Handed in 2026-12-01; finished on `phase-san`. Waiting on my check; then close #1 |
+| Rest of the team | Scripts for the other tool groups, copied from `tools/subdomain/` per `docs/team-guide.md`, each passing `pnpm tools:check <tool>` | Nothing else handed in yet |
+
+Teammates' PRs are not merged as they are: Claude Code finishes each on a `phase-<name>` branch from main (keeping
+the teammate's commit as the first one), I check and merge that branch, then close the PR.
 
 ## How I work with Claude Code
 
@@ -145,6 +177,20 @@ are kept on GitHub. 6D starts from `main`.
   wipe guard now also treats **the lab's own address** (172.29.250.10, its ports and URLs; follows `REDWHALE_NET_SUBNET`)
   as disposable, like `.example`/`.test`; any other IP still needs `--force`.
 - **subtools (amass + sublist3r):** amass v4+ can't stop resolving names (`-passive` is a no-op since v4); you chose the newest (v5.1.3) and it stays `passive` because without `-active` it never connects to the target's hosts. It never finishes by itself (idle timeout only), so `run.py` stops it at the job's budget and reads the names back; reaching it isn't an error. sublist3r's search engines are mostly dead (captcha, blocked, 404, changed HTML): Netcraft added. Fixtures use a **new** anonymization mapping (the 6C-1 one was lost), kept with the anonymizer outside the repo for later captures.
+- **Bug report (bugreport):** one finding node at a time (many nodes is 6F); the server drafts, the analyst edits in
+  the dialog only (nothing saved; closing with edits asks). Tool text is untrusted: escaped for Markdown, commands /
+  extracted values in fences, extracted values stay masked. Affected asset = shortest root path + "Also affects". The
+  .html: no raw HTML, inline CSS, system fonts, CSP blocks every load. PDF = the browser's print dialog (no
+  dependency, Arabic works). No AI text, no sending.
+- **Tree re-runs move nothing (graphfix2):** expand, collapse or live update keep every node on the canvas where it
+  is; new nodes fan out under their parent and may overlap (my choice: I drag to make room). Only Re-layout, entering
+  Tree or a filter change that replaces every node lay out the clean tree.
+- **Certificate SANs (san):** only SANs under the target's ICANN registrable domain become nodes (CDN certificates
+  list hundreds of other sites: counted, never nodes); wildcards name no host; nothing is put in scope. `san_results`
+  says what became of each SAN, so the UI never repeats the PSL rules. Bundled data lives once in `tools/lib/data/`.
+- **Auto checks out of sight (autohide):** `GET /jobs?trigger=manual|auto` (no filter = both); the toggle isn't
+  saved; the chip and tab count are the analyst's own runs, the tooltip adds the automatic ones (the job limit is
+  shared). `job.updated` unchanged.
 - **Git history:** one old commit (6C-1, removed in the next commit) has the real fixture target's domain on 2 lines of
   a progress doc. Decided: leave it (no hosts or captures attached); no history rewrite.
 
@@ -153,14 +199,19 @@ are kept on GitHub. 6D starts from `main`.
 - **Real-target steps** of the merged phases' checklists (Claude Code ran everything else on 2026-11-28): TW-1 7–14
   (takeover check on one of my subdomains), 6C-5 13–15 (gau on my domain), 6C-6 11 (nuclei), 6C-7 15 (wafw00f +
   testssl). Only on a target I'm authorized to test (active tools: only if the program allows active scans).
-- **Before 6D:** stop `pnpm dev`, `git switch main`. Images and the lab are current (`pnpm tools:build` and
-  `pnpm lab:up` print "up to date").
+- **Open branches to check and merge** (see Status): graphfix2, bugreport, san, subtools, autohide; then close
+  PRs #1 and #2, and delete the stale `team-tool-template` branch if I agree.
+- **Before 6D:** all open branches merged, stop `pnpm dev`, `git switch main`, `pnpm tools:build` (after san every
+  image changes), `pnpm lab:up` (san's new certificate). 6D starts from `main`.
+- **Known flaky in full `pnpm test` runs** (not from any open branch): the lab e2e files race when the lab is down
+  first (run `pnpm lab:up`), and katana's e2e counts other e2e files' `GET / 301` lines in the shared lab log.
 - **Intrusive-tools question (open):** nuclei's `cve` set still holds state-changing checks not tagged `intrusive` (e.g. CVE-2022-1388's `POST /mgmt/tm/util/bash`; `rce`, `file-upload` tags).
 - **Takeover, later:** HTTP fingerprints of cloud services ("NoSuchBucket", "No such app"), TLS certificate expiry
-  (testssl's certificate nodes now carry `not_after`; certificate SANs as subdomain findings are also later).
+  (testssl's certificate nodes now carry `not_after`; certificate SANs as subdomain findings: `phase-san`).
   An in-scope domain with no checked subdomain never shows its own expiry (takeover-check takes subdomains only):
   maybe domain rows later.
-- **Teammates' real scripts** not yet tested end to end (`pnpm tools:check` → run in the group → check the graph).
+- **Teammates' real scripts:** amass, sublist3r and the SAN change are finished and tested on their branches
+  (fixtures + `tools:check`); a real run in the group on my own target is part of their checklists.
 - **Technology spelling:** `tech_value()` fixes case/spaces, but different tools still name things differently
   (`iis` vs `microsoft-iis`), so corroboration can silently fail: maybe an alias table later.
 - **Intrusive tools** (sqlmap, SSRFmap, dalfox) vs the "no destructive payloads" promise in features.md: undecided.
