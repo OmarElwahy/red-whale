@@ -42,6 +42,26 @@ No DB schema change.
 6. Upload a file with a new subdomain: an auto check is queued for it (the chip's tooltip count goes up) and the Jobs
    list stays unchanged.
 
+## Manual check results (Claude Code, 2026-12-03, in the browser)
+
+Run on a scratch workspace (`pnpm mock:large -- --subdomains 40`, its 4 scope rules), API on 127.0.0.1:4101 and a
+scratch Vite on 5174 (the user's `pnpm dev` untouched), Docker 29.9.3, every image built. All six steps pass:
+
+1. On start the scheduler queued 12 auto checks; Jobs tab: "Jobs (0)", the empty-state hint, the header tab label
+   plain "Jobs".
+2. Chip: "Docker" with no number; tooltip "Your runs: 0 running, 0 queued; automatic takeover checks: 2 running,
+   10 queued (at most 2 at once in all)".
+3. Ticked: "Jobs (28)", 2 pages, every row with the `auto` badge; Raw output of auto job 12 opened (command, partial
+   reason, raw.txt). Unticked: back to "Jobs (0)".
+4. dnsx by hand on the domain: listed at once as queued, chip "(0+1)", tab "Jobs (1)"; it then succeeded ("nothing
+   new") live.
+5. and 6. A new subdomain uploaded (`POST /api/ingest`): an auto check was queued for it; its watch row went "checking…
+   not checked" → "unknown" (the check's partial result) without a reload, the tooltip showed "automatic takeover
+   checks: 1 running" meanwhile, and the Jobs list and its label stayed at the one manual job.
+
+Seen in passing, not from this change: at the browser pane's 800 px width the Jobs table's Target and Started headers
+overlap.
+
 ## Next action
 
-Step 1 is done and pushed. Waiting for the user's manual check (above); the user merges `phase-autohide` into main.
+Step 1 is done, pushed and checked in the browser. The user merges `phase-autohide` into main.
