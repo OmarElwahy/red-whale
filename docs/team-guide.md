@@ -28,6 +28,8 @@ Pick the example closest to your tool:
 | JSON lines, active, a **crawler** that takes a **url** (each URL under the page it was found on) | `tools/urls/katana/` |
 | JSON lines, active, a **scanner with its own data** (templates baked into the image), results as `vulnerability`/`technology`, incomplete runs read from stderr | `tools/vuln/nuclei/` |
 | **one JSON array** on stdout, active, a **Python tool from PyPI** (pip `--require-hashes` pins), "nothing found" is a success | `tools/http/wafw00f/` |
+| plain text with a **banner and progress lines** around the results, passive, a **Python tool from PyPI** (keep only hostname-shaped lines) | `tools/subdomain/sublist3r/` |
+| **two commands**: a background engine that stores results in its own database, then a client that prints them (`main(fetch=…)`), with a **time budget** the tool can't enforce itself | `tools/subdomain/amass/` |
 | a **JSON file** the tool writes (not stdout: `main(fetch=…)` runs it and returns the file), active, a **url or a port**, every result above a severity → `vulnerability`, specific failure reasons | `tools/tls/testssl/` |
 
 Your tool goes in its **group's** folder (ask the team leader which group, e.g. `ports`, `http`, `vulns`). If the group
