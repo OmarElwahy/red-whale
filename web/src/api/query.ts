@@ -46,7 +46,8 @@ export const queryKeys = {
   runner: ['api', 'runner'] as const,
   tools: ['api', 'runner', 'tools'] as const,
   runnerStatus: ['api', 'runner', 'status'] as const,
-  jobs: (page: number) => ['api', 'runner', 'jobs', page] as const,
+  /** `showAuto`: the Jobs tab's "show automatic checks" (off: GET /jobs?trigger=manual). */
+  jobs: (page: number, showAuto: boolean) => ['api', 'runner', 'jobs', page, showAuto] as const,
   job: (id: number) => ['api', 'runner', 'job', id] as const,
   /** The Takeover watch (TW-2): under 'runner', so job.updated refetches it too (an auto check finished). */
   takeoverWatch: (page: number, showExternal: boolean) => ['api', 'runner', 'takeover', page, showExternal] as const,

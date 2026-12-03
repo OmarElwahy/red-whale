@@ -11,7 +11,12 @@ export function runnerSummary(status: RunnerStatus | undefined, error: Error | n
     return { tone: 'down', label: 'Docker off', title: `${status.docker.error ?? 'Docker is not reachable'}. Start Docker Desktop to run tools.` };
   }
   const notBuilt = status.images.filter((i) => i.status !== 'built');
-  const jobs = `${String(status.running)} running, ${String(status.queued)} queued (at most ${String(status.maxConcurrent)} at once)`;
+  // The counts (and the chip's numbers) are the analyst's runs; the automatic takeover checks only show here.
+  const auto =
+    status.autoRunning + status.autoQueued > 0
+      ? `; automatic takeover checks: ${String(status.autoRunning)} running, ${String(status.autoQueued)} queued`
+      : '';
+  const jobs = `Your runs: ${String(status.running)} running, ${String(status.queued)} queued${auto} (at most ${String(status.maxConcurrent)} at once in all)`;
   if (notBuilt.length > 0) {
     const list = notBuilt.map((i) => `${i.group} (${i.status})`).join(', ');
     return { tone: 'warn', label: 'Docker', title: `Docker ${status.docker.version ?? ''}. Images not ready: ${list}. Run pnpm tools:build. ${jobs}` };

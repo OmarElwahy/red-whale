@@ -134,11 +134,13 @@ export class Orchestrator {
     return this.lastPing;
   }
 
-  counts(): { running: number; queued: number } {
+  /** Jobs running and queued; with a trigger, only those (the runner chip counts manual and auto apart). */
+  counts(trigger?: JobTrigger): { running: number; queued: number } {
+    const active = inArray(jobs.status, ['running', 'queued']);
     const rows = this.db
       .select({ status: jobs.status })
       .from(jobs)
-      .where(inArray(jobs.status, ['running', 'queued']))
+      .where(trigger ? and(active, eq(jobs.trigger, trigger)) : active)
       .all();
     return {
       running: rows.filter((r) => r.status === 'running').length,

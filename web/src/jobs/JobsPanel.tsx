@@ -128,7 +128,8 @@ export interface JobsPanelProps {
 export function JobsPanel({ className, onPickNode, onShowResults }: JobsPanelProps) {
   const [page, setPage] = useState(1);
   const [outputOf, setOutputOf] = useState<number | null>(null);
-  const jobs = useJobs(page);
+  const [showAuto, setShowAuto] = useState(false);
+  const jobs = useJobs(page, showAuto);
   const cancel = useCancelJob();
   const now = useNow(jobs.data?.items.some((j) => j.status === 'running') ?? false);
   const pages = jobs.data ? Math.max(1, Math.ceil(jobs.data.total / JOBS_PANEL_SIZE)) : 1;
@@ -138,6 +139,21 @@ export function JobsPanel({ className, onPickNode, onShowResults }: JobsPanelPro
       <div className="flex items-center gap-2 border-b px-3 py-1.5 text-sm">
         <span className="font-medium">Jobs{jobs.data ? ` (${String(jobs.data.total)})` : ''}</span>
         <span className="text-muted-foreground text-xs">Right-click a domain → Run tool to start one.</span>
+        <label
+          className="text-muted-foreground flex items-center gap-1 text-xs"
+          title="The takeover checks queued by themselves when a new subdomain appears (Scope panel ▸ Auto takeover checks). Their results are in the Takeover watch tab."
+        >
+          <input
+            type="checkbox"
+            className="accent-red-500"
+            checked={showAuto}
+            onChange={(e) => {
+              setShowAuto(e.target.checked);
+              setPage(1);
+            }}
+          />
+          show automatic checks
+        </label>
         {pages > 1 && (
           <span className="ml-auto flex items-center gap-1 text-xs">
             <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => { setPage((p) => p - 1); }}>
@@ -153,7 +169,11 @@ export function JobsPanel({ className, onPickNode, onShowResults }: JobsPanelPro
         )}
       </div>
       {jobs.error && <p className="px-3 py-2 text-xs text-red-400">Couldn't load the jobs: {jobs.error.message}</p>}
-      {jobs.data?.total === 0 && <p className="text-muted-foreground px-3 py-2 text-xs">No tool has run yet.</p>}
+      {jobs.data?.total === 0 && (
+        <p className="text-muted-foreground px-3 py-2 text-xs">
+          {showAuto ? 'No tool has run yet.' : 'You have not run a tool yet. Tick “show automatic checks” to see the automatic takeover checks.'}
+        </p>
+      )}
       <div className="min-h-0 flex-1 overflow-auto">
         <table aria-label="Jobs" className="w-full table-fixed text-left text-xs">
           <thead className="text-muted-foreground bg-background sticky top-0">

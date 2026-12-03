@@ -199,11 +199,11 @@ edge's full set of `edge_observations` in the same order (`recomputeEdges`, `der
 | `GET /tools` | Tool groups (label, image, `imageStatus` built/outdated/missing/unknown, tools) and tools (mode, accepted types, external services, `contacts`, timeout) |
 | `POST /jobs` | `{ tool, nodeId, confirmActive? }`: 201 `{ jobs }` queued · 403 `{ error, decision, jobs }` refused by scope (kept as `refused`) · 404 · 400 · 409 image not built · 428 `{ error, reason: "confirm-required" }` a non-passive tool without `confirmActive: true` · 503 Docker unreachable |
 | `POST /jobs/group` | `{ group, nodeId, confirmActive? }`: one job per tool of the group that takes the node's type, one `authorize()` each; 428 if any of those tools isn't passive and `confirmActive` isn't true |
-| `GET /jobs?page=&pageSize=&status=&nodeId=` | Jobs, newest first (`pageSize` ≤ 200) |
+| `GET /jobs?page=&pageSize=&status=&nodeId=&trigger=` | Jobs, newest first (`pageSize` ≤ 200); `trigger` = `manual` \| `auto` (none: both). The Jobs tab asks for `manual` unless "show automatic checks" is ticked |
 | `GET /jobs/:id` | `{ job, tails: { stdout, stderr, raw } }`: the last 4 KB of each kept output (null: none) |
 | `GET /jobs/:id/output/:stream` | `stdout` \| `stderr` \| `raw` as `text/plain` (≤ 5 MB, as kept) |
 | `POST /jobs/:id/cancel` | Queued → cancelled; running → killed, cancelled, nothing ingested; 409 if finished |
-| `GET /runner/status` | `{ docker: { reachable, version, error }, images: [{ group, image, status }], running, queued, maxConcurrent }` |
+| `GET /runner/status` | `{ docker: { reachable, version, error }, images: [{ group, image, status }], running, queued, autoRunning, autoQueued, maxConcurrent }`: `running`/`queued` count manual jobs, `auto*` the automatic takeover checks; `maxConcurrent` is shared by both |
 | `GET /takeover/watch?page=&pageSize=&showExternal=` | TW-2: one row per subdomain, riskiest first (`pageSize` ≤ 500, default 100), `counts` per status, the server's `now` (§11); external names left out unless `showExternal=1` (§6 Scope). Works without the runner |
 | `WS /ws` (i.e. `/api/ws`) | Push events: `graph.updated`, `graph.deleted { nodeIds, edgeIds }`, `scan.ingested`, `scope.changed`, `job.updated { job }`, `runner.status { reachable, error }` |
 
@@ -464,7 +464,10 @@ included (1,945 elements, truncated).
   **Show results** (picks the target node and highlights that scan's rows in its provenance table). Queuing a run
   opens the tab and says what happened in the header ("… refused: <scope reason>" on a 403). Provenance rows from a run
   link to its raw output. The header shows the runner: green Docker, amber (images not built), red Docker off, grey
-  runner off, with running(+queued) counts. A job the takeover watch queued has an `auto` badge (TW-2).
+  runner off, with the analyst's running(+queued) counts (the automatic checks only in its tooltip). The automatic
+  takeover checks are hidden from the list (and from the tab's "Jobs (N)" count) unless **show automatic checks** is
+  ticked (off by default, not remembered); shown, they have an `auto` badge (TW-2). Their results and failures are in
+  the Takeover watch tab. `job.updated` still goes out for them (the watch refreshes on it).
 - **Takeover watch** (`web/src/takeover/TakeoverPanel.tsx`, TW-2, §11): `GET /takeover/watch`, refetched on
   `job.updated` (its key is under the runner's), `graph.updated` and `scope.changed`. Status counts; columns
   subdomain, status, chain end (the full chain as title; "(x service)" for a private suffix), domain (the weakest
@@ -1097,3 +1100,4 @@ delete is one transaction with a record.
 | 2026-11-28 | **The lab's address is disposable for the mock wipe** (user, after the 6C-4 manual check: `pnpm mock` refused a workspace that only held lab port scans, though 6C-2/3/4's checklists promised it wouldn't). `isDisposableTarget` also accepts the lab's own address on the tools network (`labIp(toolsNetwork())`, 172.29.250.10 by default, following `REDWHALE_NET_SUBNET`) as an IP, a port on it or a URL on it: that address only ever reaches the lab container. Any other IP still needs `--force` |
 | 2026-11-28 | **Mid-glide grab (bugfix, `phase-graphfix`)**: grabbing a node while another (or the same) node glided moved only the pressed node in Tree mode. Momentum and the subtree drag both listen to `grab`; the subtree drag was bound first, so ending the old glide (its rest callback ends the subtree drag) tore down the drag just set up. `graph/drags.ts` now binds momentum first, then the subtree drag. Reported alongside: a Force drag snapping back after a scan did not reproduce (plain node, group member, Tree round trip); in Tree it is the documented re-run (2026-10-31), unchanged |
 | 2026-11-28 | **Tree drops are kept** (user, bugfix `phase-graphfix`). Supersedes the 2026-10-31 "any re-run (live update, expand, Re-layout) snaps manual tree drags back": a node dropped in Tree mode stays exactly where it was dropped through re-runs, with its subtree as the tree lays it out now shifted under it (nested drops placed ancestors first; dragging a parent carries the drops below it). Leaving for Force keeps each drop as its shift off the clean tree, re-applied when Tree comes back. The node nearest the view's middle that keeps a live update's view steady is never one a drop places. Re-layout forgets all drops. Still never saved (no API or schema change): a reload starts from the clean tree |
+| 2026-12-03 | **Automatic takeover checks hidden from the Jobs tab** (user, `phase-autohide`): they keep running exactly as in TW-2 but cluttered the queue. `GET /jobs` gains a `trigger` filter (none = both, so nothing else changes); the Jobs tab asks for `manual` with a "show automatic checks" toggle, off by default. `/runner/status` counts manual jobs in `running`/`queued` and the auto ones apart (`autoRunning`, `autoQueued`), so the header chip and "Jobs (N)" count only the analyst's runs; the chip's tooltip names the auto ones. `job.updated` is unchanged (the Takeover watch relies on it). No schema change |

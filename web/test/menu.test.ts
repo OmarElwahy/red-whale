@@ -128,6 +128,8 @@ describe('run tool submenu', () => {
     images: [{ group: 'subdomain', image: 'redwhale-tools/subdomain:abc', status: 'built' }],
     running: 0,
     queued: 0,
+    autoRunning: 0,
+    autoQueued: 0,
     maxConcurrent: 2,
   };
   const run = (over: Partial<RunContext> = {}): RunContext => ({ tools: TOOLS, runner: RUNNER, passiveOnly: true, ...over });

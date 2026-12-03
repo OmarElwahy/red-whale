@@ -135,6 +135,19 @@ describe('JobsPanel', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  test('automatic checks are hidden unless “show automatic checks” is ticked', async () => {
+    renderPanel();
+    await rows();
+    const list = () => api.calls.filter((c) => c.startsWith('GET /api/jobs?'));
+    expect(list()).toEqual(['GET /api/jobs?page=1&pageSize=25&trigger=manual']);
+    const box = screen.getByRole('checkbox', { name: 'show automatic checks' });
+    expect((box as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(box);
+    await vi.waitFor(() => {
+      expect(list()).toContain('GET /api/jobs?page=1&pageSize=25');
+    });
+  });
 });
 
 describe('job helpers', () => {
@@ -159,8 +172,20 @@ describe('job helpers', () => {
   });
 
   test('runner chip', () => {
-    const ok = { docker: { reachable: true, version: '27.0', error: null }, images: [{ group: 'subdomain', image: 'i', status: 'built' as const }], running: 1, queued: 2, maxConcurrent: 2 };
+    const ok = {
+      docker: { reachable: true, version: '27.0', error: null },
+      images: [{ group: 'subdomain', image: 'i', status: 'built' as const }],
+      running: 1,
+      queued: 2,
+      autoRunning: 0,
+      autoQueued: 0,
+      maxConcurrent: 2,
+    };
     expect(runnerSummary(ok, null).tone).toBe('ok');
+    expect(runnerSummary(ok, null).title).not.toMatch(/automatic takeover checks:/);
+    expect(runnerSummary({ ...ok, autoRunning: 1, autoQueued: 7 }, null).title).toMatch(
+      /Your runs: 1 running, 2 queued; automatic takeover checks: 1 running, 7 queued \(at most 2 at once in all\)$/,
+    );
     expect(runnerSummary({ ...ok, images: [{ group: 'subdomain', image: 'i', status: 'missing' }] }, null)).toMatchObject({ tone: 'warn' });
     expect(runnerSummary({ ...ok, docker: { reachable: false, version: null, error: 'Docker is not running' } }, null)).toMatchObject({ tone: 'down', label: 'Docker off' });
     expect(runnerSummary(undefined, new Error('the tool runner is not enabled'))).toMatchObject({ tone: 'off', label: 'runner off' });

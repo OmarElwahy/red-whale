@@ -41,13 +41,13 @@ export function useRunnerStatus(): UseQueryResult<RunnerStatus> {
   });
 }
 
-export function useJobs(page: number): UseQueryResult<JobsResponse> {
+/** The Jobs tab's list: the analyst's runs only, unless `showAuto` adds the automatic takeover checks. */
+export function useJobs(page: number, showAuto = false): UseQueryResult<JobsResponse> {
+  const params = new URLSearchParams({ page: String(page), pageSize: String(JOBS_PANEL_SIZE) });
+  if (!showAuto) params.set('trigger', 'manual');
   return useQuery({
-    queryKey: queryKeys.jobs(page),
-    queryFn: ({ signal }) =>
-      getJson(`/api/jobs?${new URLSearchParams({ page: String(page), pageSize: String(JOBS_PANEL_SIZE) }).toString()}`, jobsResponseSchema, {
-        signal,
-      }),
+    queryKey: queryKeys.jobs(page, showAuto),
+    queryFn: ({ signal }) => getJson(`/api/jobs?${params.toString()}`, jobsResponseSchema, { signal }),
     placeholderData: keepPreviousData,
     retry: false,
   });

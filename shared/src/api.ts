@@ -749,6 +749,9 @@ export const jobsQuerySchema = z.strictObject({
   pageSize: positiveInt.max(JOB_PAGE_SIZE.max).default(JOB_PAGE_SIZE.default),
   status: list(z.enum(JOB_STATUSES)).optional(),
   nodeId: z.string().min(1).optional(),
+  /** `manual` (the analyst's runs) or `auto` (the automatic takeover checks); no filter = both. The Jobs tab asks for
+   * `manual` unless "show automatic checks" is ticked. */
+  trigger: z.enum(JOB_TRIGGERS).optional(),
 });
 
 export const jobsResponseSchema = z.strictObject({
@@ -881,8 +884,11 @@ export const jobRefusedResponseSchema = z.strictObject({
 export const runnerStatusSchema = z.strictObject({
   docker: z.strictObject({ reachable: z.boolean(), version: z.string().nullable(), error: z.string().nullable() }),
   images: z.array(z.strictObject({ group: z.string(), image: z.string(), status: z.enum(IMAGE_STATUSES) })),
+  /** The analyst's (manual) jobs running/queued; the automatic takeover checks are counted apart. */
   running: z.number().int(),
   queued: z.number().int(),
+  autoRunning: z.number().int(),
+  autoQueued: z.number().int(),
   maxConcurrent: z.number().int(),
 });
 export type RunnerStatus = z.infer<typeof runnerStatusSchema>;

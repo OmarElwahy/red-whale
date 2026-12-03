@@ -124,6 +124,8 @@ describe('GET /api/tools and /api/runner/status', () => {
       ],
       running: 0,
       queued: 0,
+      autoRunning: 0,
+      autoQueued: 0,
       maxConcurrent: 2,
     });
     rt.reachable = false;
@@ -375,6 +377,38 @@ describe('automatic takeover checks (TW-2)', () => {
     expect(after.filter((j) => j.status === 'queued')).toEqual([]);
     expect(after.filter((j) => j.status === 'running')).toHaveLength(1);
     scheduler.stop();
+  });
+
+  test('trigger filter and runner counts: auto jobs are listed and counted apart from manual ones', async () => {
+    const { api, rt, orch, domain } = await setup(() => ({ hang: true }), { maxJobs: 1 });
+    rt.addImage(catalog.imageRef('dns'), { 'redwhale.group': 'dns' });
+    body(await api.send('POST', '/api/scope/rules', { kind: 'wildcard', value: '*.example.com', action: 'include' }), 201, scopeRuleSchema);
+    await orch.recover();
+    const scheduler = api.app.takeoverScheduler;
+    if (!scheduler) throw new Error('no scheduler');
+    scheduler.start();
+    await scheduler.settled();
+    scheduler.stop();
+    body(await api.send('POST', '/api/jobs', { tool: 'subfinder', nodeId: domain }), 201, jobsCreatedResponseSchema);
+
+    const all = body(await api.get('/api/jobs?pageSize=200'), 200, jobsResponseSchema);
+    const autoCount = all.items.filter((j) => j.trigger === 'auto').length;
+    expect(autoCount).toBeGreaterThan(1);
+    const manual = body(await api.get('/api/jobs?trigger=manual'), 200, jobsResponseSchema);
+    expect(manual.total).toBe(1);
+    expect(manual.items.map((j) => [j.tool, j.trigger])).toEqual([['subfinder', 'manual']]);
+    const auto = body(await api.get('/api/jobs?trigger=auto&pageSize=200'), 200, jobsResponseSchema);
+    expect(auto.total).toBe(autoCount);
+    expect(auto.items.every((j) => j.trigger === 'auto')).toBe(true);
+    error(await api.get('/api/jobs?trigger=cron'), 400);
+
+    // One slot: an auto check took it before the manual run was queued, so the manual one waits (it starts next).
+    expect(body(await api.get('/api/runner/status'), 200, runnerStatusSchema)).toMatchObject({
+      running: 0,
+      queued: 1,
+      autoRunning: 1,
+      autoQueued: autoCount - 1,
+    });
   });
 
   test('without start() (tests, a server not started), nothing is queued by itself', async () => {

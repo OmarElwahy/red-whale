@@ -127,10 +127,13 @@ export function jobRoutes({ app, db }: RouteContext, runner: RunnerContext | nul
     const r = need();
     const ping = await r.orchestrator.checkRunner();
     const statuses = await imageStatuses(r);
+    const auto = r.orchestrator.counts('auto');
     return {
       docker: ping.ok ? { reachable: true, version: ping.version, error: null } : { reachable: false, version: null, error: ping.error },
       images: r.catalog.groups.map((g) => ({ group: g.def.name, image: g.imageRef, status: statuses.get(g.def.name) ?? 'unknown' })),
-      ...r.orchestrator.counts(),
+      ...r.orchestrator.counts('manual'),
+      autoRunning: auto.running,
+      autoQueued: auto.queued,
       maxConcurrent: r.orchestrator.maxConcurrent,
     };
   });
@@ -194,6 +197,7 @@ export function jobRoutes({ app, db }: RouteContext, runner: RunnerContext | nul
     const where: SQL[] = [];
     if (q.status) where.push(inArray(jobs.status, q.status));
     if (q.nodeId) where.push(eq(jobs.nodeId, q.nodeId));
+    if (q.trigger) where.push(eq(jobs.trigger, q.trigger));
     const filter = where.length > 0 ? and(...where) : undefined;
     const total = db.select({ n: count() }).from(jobs).where(filter).get()?.n ?? 0;
     const rows = db
