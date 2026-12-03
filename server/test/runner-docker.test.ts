@@ -104,10 +104,10 @@ describe('Docker health check', () => {
 });
 
 describe('tool catalog', () => {
-  test('the repo tools load: dns (dnsx, takeover-check), http (httpx, wafw00f), ports (naabu, nmap), subdomain (four tools, in run order), tls (testssl), urls (gau, katana) and vuln (nuclei)', () => {
+  test('the repo tools load: dns (dnsx, takeover-check), http (httpx, wafw00f), ports (naabu, nmap), subdomain (six tools, in run order), tls (testssl), urls (gau, katana) and vuln (nuclei)', () => {
     const catalog = loadCatalog();
     expect(catalog.groups.map((g) => g.def.name)).toEqual(['dns', 'http', 'ports', 'subdomain', 'tls', 'urls', 'vuln']);
-    expect(catalog.tools().map((t) => t.name)).toEqual(['dnsx', 'takeover-check', 'httpx', 'wafw00f', 'naabu', 'nmap', 'subfinder', 'assetfinder', 'findomain', 'crtsh', 'testssl', 'gau', 'katana', 'nuclei']);
+    expect(catalog.tools().map((t) => t.name)).toEqual(['dnsx', 'takeover-check', 'httpx', 'wafw00f', 'naabu', 'nmap', 'subfinder', 'assetfinder', 'findomain', 'crtsh', 'amass', 'sublist3r', 'testssl', 'gau', 'katana', 'nuclei']);
     const naabu = catalog.tool('naabu');
     expect(naabu).toMatchObject({ mode: 'active', accepts: ['ip'], external: [] });
     expect(naabu?.contacts).toBe('connects to TCP ports of {target} (top 100 ports, at most 50 connections per second; connect scan, no raw packets)');
@@ -174,12 +174,12 @@ describe('tool catalog', () => {
     const dir = copyTools();
     writeFileSync(join(dir, 'subdomain/subfinder/tool.json'), JSON.stringify({ name: 'subfinder2', group: 'ports' }));
     rmSync(join(dir, 'subdomain/crtsh'), { recursive: true });
-    mkdirSync(join(dir, 'subdomain/amass'));
+    mkdirSync(join(dir, 'subdomain/chaos'));
     writeFileSync(
-      join(dir, 'subdomain/amass/tool.json'),
+      join(dir, 'subdomain/chaos/tool.json'),
       JSON.stringify({
-        name: 'amass', group: 'subdomain', label: 'amass', mode: 'passive', accepts: ['domain'],
-        argv: ['amass', '-d', '{target}'], timeoutSec: 60, external: [], outputDir: '/out',
+        name: 'chaos', group: 'subdomain', label: 'chaos', mode: 'passive', accepts: ['domain'],
+        argv: ['chaos', '-d', '{target}'], timeoutSec: 60, external: [], outputDir: '/out',
       }),
     );
     let error: unknown;
@@ -192,6 +192,6 @@ describe('tool catalog', () => {
     const issues = (error as CatalogError).issues.join('\n');
     expect(issues).toContain('tools/subdomain/subfinder/tool.json');
     expect(issues).toContain("lists 'crtsh', but there is no tools/subdomain/crtsh/tool.json");
-    expect(issues).toContain("tools/subdomain/amass has a tool.json but tools/subdomain/group.json doesn't list it");
+    expect(issues).toContain("tools/subdomain/chaos has a tool.json but tools/subdomain/group.json doesn't list it");
   });
 });

@@ -1,0 +1,24 @@
+
+                 ____        _     _ _     _   _____
+                / ___| _   _| |__ | (_)___| |_|___ / _ __
+                \___ \| | | | '_ \| | / __| __| |_ \| '__|
+                 ___) | |_| | |_) | | \__ \ |_ ___) | |
+                |____/ \__,_|_.__/|_|_|___/\__|____/|_|
+
+                # Coded By Ahmed Aboul-Ela - @aboul3la
+    
+[-] Enumerating subdomains now for northwind.example
+[-] Searching now in Baidu..
+[-] Searching now in Yahoo..
+[-] Searching now in Bing..
+[-] Searching now in Ask..
+[-] Searching now in Netcraft..
+[-] Total Unique Subdomains Found: 2
+www.northwind.example
+www2.northwind.example
+WWW3.NORTHWIND.EXAMPLE
+*.northwind.example
+northwind.example
+www.northwind.example
+mail.northwind-corp.example
+xnorthwind.example

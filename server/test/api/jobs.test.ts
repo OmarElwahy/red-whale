@@ -64,7 +64,7 @@ describe('GET /api/tools and /api/runner/status', () => {
       { name: 'dns', label: 'DNS', image: catalog.imageRef('dns'), imageStatus: 'missing', tools: ['dnsx', 'takeover-check'] },
       { name: 'http', label: 'HTTP probing', image: catalog.imageRef('http'), imageStatus: 'missing', tools: ['httpx', 'wafw00f'] },
       { name: 'ports', label: 'port scanning', image: catalog.imageRef('ports'), imageStatus: 'missing', tools: ['naabu', 'nmap'] },
-      { name: 'subdomain', label: 'subdomain enumeration', image: IMAGE, imageStatus: 'built', tools: ['subfinder', 'assetfinder', 'findomain', 'crtsh'] },
+      { name: 'subdomain', label: 'subdomain enumeration', image: IMAGE, imageStatus: 'built', tools: ['subfinder', 'assetfinder', 'findomain', 'crtsh', 'amass', 'sublist3r'] },
       { name: 'tls', label: 'TLS checks', image: catalog.imageRef('tls'), imageStatus: 'missing', tools: ['testssl'] },
       { name: 'urls', label: 'URL discovery', image: catalog.imageRef('urls'), imageStatus: 'missing', tools: ['gau', 'katana'] },
       { name: 'vuln', label: 'Vulnerability scanning', image: catalog.imageRef('vuln'), imageStatus: 'missing', tools: ['nuclei'] },
@@ -86,6 +86,8 @@ describe('GET /api/tools and /api/runner/status', () => {
       ['assetfinder', 'passive', ['domain']],
       ['findomain', 'passive', ['domain']],
       ['crtsh', 'passive', ['domain']],
+      ['amass', 'passive', ['domain']],
+      ['sublist3r', 'passive', ['domain']],
       ['testssl', 'active', ['url', 'port']],
       ['gau', 'passive', ['domain', 'subdomain']],
       ['katana', 'active', ['url']],
@@ -219,18 +221,18 @@ describe('POST /api/jobs/group', () => {
     });
 
     const created = body(await api.send('POST', '/api/jobs/group', { group: 'subdomain', nodeId: domain }), 201, jobsCreatedResponseSchema);
-    expect(created.jobs.map((j) => j.tool)).toEqual(['subfinder', 'assetfinder', 'findomain', 'crtsh']);
-    expect(body(await api.get('/api/runner/status'), 200, runnerStatusSchema)).toMatchObject({ running: 2, queued: 2 });
+    expect(created.jobs.map((j) => j.tool)).toEqual(['subfinder', 'assetfinder', 'findomain', 'crtsh', 'amass', 'sublist3r']);
+    expect(body(await api.get('/api/runner/status'), 200, runnerStatusSchema)).toMatchObject({ running: 2, queued: 4 });
     await orch.idle();
 
     const list = body(await api.get('/api/jobs'), 200, jobsResponseSchema);
-    expect(list.items.map((j) => [j.id, j.status])).toEqual([[4, 'succeeded'], [3, 'succeeded'], [2, 'succeeded'], [1, 'succeeded']]);
+    expect(list.items.map((j) => [j.id, j.status])).toEqual([[6, 'succeeded'], [5, 'succeeded'], [4, 'succeeded'], [3, 'succeeded'], [2, 'succeeded'], [1, 'succeeded']]);
     const shared = body(await api.get(`/api/nodes/${idOf(api.db, 'shared.example.com')}`), 200, nodeDetailResponseSchema);
-    expect(shared.node).toMatchObject({ confidence: 'corroborated', sourceCount: 4 });
+    expect(shared.node).toMatchObject({ confidence: 'corroborated', sourceCount: 6 });
     expect(body(await api.get(`/api/nodes/${idOf(api.db, 'crtsh.example.com')}`), 200, nodeDetailResponseSchema).node.confidence).toBe('discovered');
 
     await vi.waitFor(() => {
-      expect(events.filter((e) => e.type === 'job.updated' && e.job.status === 'succeeded')).toHaveLength(4);
+      expect(events.filter((e) => e.type === 'job.updated' && e.job.status === 'succeeded')).toHaveLength(6);
     });
     expect(events.some((e) => e.type === 'scan.ingested' && e.tool === 'crtsh')).toBe(true);
     expect(events.some((e) => e.type === 'graph.updated')).toBe(true);
@@ -244,10 +246,10 @@ describe('GET /api/jobs, cancel, and scope changes', () => {
     await api.send('POST', '/api/jobs/group', { group: 'subdomain', nodeId: domain });
     await orch.idle();
     const page = body(await api.get('/api/jobs?pageSize=3&page=2'), 200, jobsResponseSchema);
-    expect(page).toMatchObject({ page: 2, pageSize: 3, total: 4 });
-    expect(page.items.map((j) => j.id)).toEqual([1]);
+    expect(page).toMatchObject({ page: 2, pageSize: 3, total: 6 });
+    expect(page.items.map((j) => j.id)).toEqual([3, 2, 1]);
     expect(body(await api.get('/api/jobs?status=failed'), 200, jobsResponseSchema).total).toBe(0);
-    expect(body(await api.get(`/api/jobs?status=succeeded,failed&nodeId=${domain}`), 200, jobsResponseSchema).total).toBe(4);
+    expect(body(await api.get(`/api/jobs?status=succeeded,failed&nodeId=${domain}`), 200, jobsResponseSchema).total).toBe(6);
     error(await api.get('/api/jobs?status=exploded'), 400);
   });
 
@@ -273,7 +275,7 @@ describe('GET /api/jobs, cancel, and scope changes', () => {
     });
     await api.send('PATCH', '/api/scope/rules/1', { removed: true });
     const jobs = body(await api.get('/api/jobs'), 200, jobsResponseSchema).items;
-    expect(jobs.map((j) => j.status)).toEqual(['cancelled', 'cancelled', 'cancelled', 'running']);
+    expect(jobs.map((j) => j.status)).toEqual(['cancelled', 'cancelled', 'cancelled', 'cancelled', 'cancelled', 'running']);
     expect(jobs[0]?.error).toMatch(/^scope changed: /);
     await api.send('POST', '/api/jobs/1/cancel', {});
     await orch.idle();
@@ -321,6 +323,8 @@ describe('active runs: 428 confirm-required', () => {
       ['assetfinder', 'passive', 'queued'],
       ['findomain', 'active', 'queued'],
       ['crtsh', 'passive', 'queued'],
+      ['amass', 'passive', 'queued'],
+      ['sublist3r', 'passive', 'queued'],
     ]);
     await orch.idle();
   });

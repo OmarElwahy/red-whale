@@ -1,0 +1,19 @@
+# sublist3r and every dependency, exact versions and the sha256 of each wheel (pip --require-hashes --no-deps
+# --only-binary :all: in tools/subdomain/Dockerfile: nothing else is installed, nothing is built from source).
+# Pinned 2026-12-03. Sublist3r 1.0 (2020-10-21) is the only release on PyPI; dnspython is the newest release at least
+# two weeks old; the requests stack is the same set tools/http/wafw00f/requirements.txt pins (same base image).
+# Updating: tools/subdomain/README.md.
+Sublist3r==1.0 \
+    --hash=sha256:32d9dbb4a22d6e93355c7a550a686d80f753fdca37c2d649b4b02e0187d0f97b
+dnspython==2.9.2 \
+    --hash=sha256:af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8
+requests==2.34.2 \
+    --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+urllib3==2.8.0 \
+    --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3
+idna==3.20 \
+    --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
+charset-normalizer==3.5.2 \
+    --hash=sha256:7218e8f32b0956cfcd048fd42d9d5779809745ca1d86113ca56f66e7ae1549c4
+certifi==2026.10.23 \
+    --hash=sha256:e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1

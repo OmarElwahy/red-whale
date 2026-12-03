@@ -1,0 +1,34 @@
+{
+  "target": "northwind.example",
+  "status": "success",
+  "errors": [],
+  "findings": [
+    {
+      "type": "subdomain",
+      "value": "www.northwind.example",
+      "parent": {
+        "type": "domain",
+        "value": "northwind.example"
+      },
+      "relation": "has_subdomain"
+    },
+    {
+      "type": "subdomain",
+      "value": "www2.northwind.example",
+      "parent": {
+        "type": "domain",
+        "value": "northwind.example"
+      },
+      "relation": "has_subdomain"
+    },
+    {
+      "type": "subdomain",
+      "value": "www3.northwind.example",
+      "parent": {
+        "type": "domain",
+        "value": "northwind.example"
+      },
+      "relation": "has_subdomain"
+    }
+  ]
+}
