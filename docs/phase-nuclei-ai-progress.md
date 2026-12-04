@@ -193,6 +193,11 @@ test files, 1824 passed, 2 skipped.
   `leftOut`), §11 (`{prompt}`, `secrets`, a nuclei-ai paragraph), §13 (six rows); `tools/vuln/README.md` (table row
   and a nuclei-ai section); `docs/handoff.md` (status row, key decision, open item: replace the exposed key);
   CLAUDE.md's `dev:server` line names `REDWHALE_PDCP_API_KEY`.
+- **ALL TOOLS GUIDE.pdf** (2026-12-04, on request): 26 pages, was 21; 15 tools, 7 groups (7 passive, 7 active, 1
+  intrusive). New sections 3.8 wafw00f, 3.13 testssl, 3.15 nuclei-ai (the 6C-7 tools were missing); INTRUSIVE mode,
+  keys and prompts in section 1; `tls` group; `has_certificate`; the lab's `/waf/` and TLS details; new run-order steps
+  and troubleshooting rows. The generator (ReportLab, not in the repo: Python is for tools/ only) was rewritten from
+  the old PDF's text, since the earlier script was lost.
 
 ## Manual checklist
 
