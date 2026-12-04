@@ -11,6 +11,7 @@ import {
   type ImageStatus,
   type JobConfirmRequiredResponse,
   type Job,
+  type JobsCreatedResponse,
   type RunnerStatus,
   type ToolInfo,
 } from '@redwhale/shared';
@@ -20,7 +21,7 @@ import { z } from 'zod';
 import { jobs, nodes, scopeLog } from '../db/schema';
 import { HttpError, notFound, parseInput } from '../http';
 import { imageStatus, type Catalog } from '../runner/catalog';
-import type { ToolDef } from '../runner/defs';
+import { takesPrompt, type ToolDef } from '../runner/defs';
 import { OUTPUT_STREAMS, jobDir } from '../runner/finish';
 import type { EnqueueResult, JobRow, Orchestrator } from '../runner/orchestrator';
 import type { RouteContext } from './context';
@@ -56,7 +57,8 @@ export function jobDto(row: JobRow): Job {
   };
 }
 
-export function toolDto(def: ToolDef): ToolInfo {
+/** `unavailable`: why it can't run on this server (Orchestrator.unavailable), or null. */
+export function toolDto(def: ToolDef, unavailable: string | null = null): ToolInfo {
   return {
     name: def.name,
     group: def.group,
@@ -67,6 +69,8 @@ export function toolDto(def: ToolDef): ToolInfo {
     external: def.external,
     contacts: def.contacts ?? null,
     timeoutSec: def.timeoutSec,
+    takesPrompt: takesPrompt(def),
+    unavailable,
   };
 }
 
@@ -119,7 +123,7 @@ export function jobRoutes({ app, db }: RouteContext, runner: RunnerContext | nul
         imageStatus: statuses.get(g.def.name) ?? 'unknown',
         tools: g.tools.map((t) => t.name),
       })),
-      tools: r.catalog.tools().map(toolDto),
+      tools: r.catalog.tools().map((t) => toolDto(t, r.orchestrator.unavailable(t))),
     };
   });
 
@@ -142,6 +146,10 @@ export function jobRoutes({ app, db }: RouteContext, runner: RunnerContext | nul
     if (!defs.some((d) => (d.accepts as readonly string[]).includes(node.type))) {
       throw new HttpError(400, `${defs.map((d) => d.name).join(', ')} can't be run against a ${node.type}`);
     }
+    for (const def of defs) {
+      const why = r.orchestrator.unavailable(def);
+      if (why !== null) throw new HttpError(409, why);
+    }
     const ping = await r.orchestrator.checkRunner();
     if (!ping.ok) throw new HttpError(503, ping.error);
     for (const group of new Set(defs.map((d) => d.group))) {
@@ -156,7 +164,10 @@ export function jobRoutes({ app, db }: RouteContext, runner: RunnerContext | nul
   }
 
   function respond(reply: FastifyReply, result: EnqueueResult) {
-    if (result.ok) return reply.code(201).send({ jobs: result.jobs.map(jobDto) });
+    if (result.ok) {
+      const created: JobsCreatedResponse = { jobs: result.jobs.map(jobDto), ...(result.leftOut ? { leftOut: result.leftOut } : {}) };
+      return reply.code(201).send(created);
+    }
     if (result.code === 'refused') {
       const logId = result.jobs[0]?.queuedScopeLogId ?? -1;
       const decision = db.select({ decision: scopeLog.decision }).from(scopeLog).where(eq(scopeLog.id, logId)).get()?.decision ?? 'out';
@@ -176,7 +187,7 @@ export function jobRoutes({ app, db }: RouteContext, runner: RunnerContext | nul
     const def = r.catalog.tool(body.tool);
     if (!def) throw notFound(`tool '${body.tool}'`);
     await preflight(r, [def], body.nodeId);
-    return respond(reply, r.orchestrator.enqueue(body.tool, body.nodeId, { confirmActive: body.confirmActive }));
+    return respond(reply, r.orchestrator.enqueue(body.tool, body.nodeId, { confirmActive: body.confirmActive, prompt: body.prompt }));
   });
 
   app.post('/api/jobs/group', async (req, reply) => {
@@ -184,7 +195,10 @@ export function jobRoutes({ app, db }: RouteContext, runner: RunnerContext | nul
     const body = parseInput(groupJobCreateSchema, req.body);
     const info = r.catalog.info(body.group);
     if (!info) throw notFound(`tool group '${body.group}'`);
-    await preflight(r, info.tools, body.nodeId);
+    // Its prompt tools are left out (a group run has no prompt), so only the others must be able to run. With none
+    // left, the orchestrator says so (prompt-tools-only, 400).
+    const runs = info.tools.filter((t) => !takesPrompt(t));
+    if (runs.length > 0) await preflight(r, runs, body.nodeId);
     return respond(reply, r.orchestrator.enqueueGroup(body.group, body.nodeId, { confirmActive: body.confirmActive }));
   });
 

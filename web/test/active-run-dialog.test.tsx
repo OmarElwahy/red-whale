@@ -11,6 +11,7 @@ import {
   ActiveRunDialog,
   canonicalValue,
   contactsText,
+  leftOutOfGroup,
   needsConfirmation,
   strongestMode,
   toolsThatRun,
@@ -27,12 +28,23 @@ const HTTPX: ToolInfo = {
   external: [],
   contacts: 'sends HTTP(S) requests to {target} on ports 80 and 443 (GET /, at most 5 per second; redirects are not followed)',
   timeoutSec: 300,
+  takesPrompt: false,
+  unavailable: null,
 };
 const PASSIVE: ToolInfo = { ...HTTPX, name: 'lookup', label: 'lookup', mode: 'passive', contacts: null, external: ['crt.sh'], accepts: ['subdomain'] };
 const DOMAIN_ONLY: ToolInfo = { ...HTTPX, name: 'dnsonly', label: 'dnsonly', mode: 'intrusive', accepts: ['domain'] };
+const AI: ToolInfo = {
+  ...HTTPX,
+  name: 'nuclei-ai',
+  label: 'nuclei AI template',
+  mode: 'intrusive',
+  external: ['ProjectDiscovery cloud'],
+  contacts: 'runs a generated template against {target}',
+  takesPrompt: true,
+};
 const TOOLS: ToolsResponse = {
-  groups: [{ name: 'http', label: 'HTTP probing', image: 'redwhale-tools/http:abc', imageStatus: 'built', tools: ['lookup', 'httpx', 'dnsonly'] }],
-  tools: [HTTPX, PASSIVE, DOMAIN_ONLY],
+  groups: [{ name: 'http', label: 'HTTP probing', image: 'redwhale-tools/http:abc', imageStatus: 'built', tools: ['lookup', 'httpx', 'dnsonly', 'nuclei-ai'] }],
+  tools: [HTTPX, PASSIVE, DOMAIN_ONLY, AI],
 };
 
 const NODE = { id: '00000000000000a1', type: 'subdomain' as const, value: 'lab.redwhale.test', label: 'lab.redwhale.test' };
@@ -148,10 +160,86 @@ describe('the dialog', () => {
   });
 });
 
+describe('a tool that takes a prompt', () => {
+  const PROMPT = 'Detect an exposed .env file with APP_KEY';
+
+  test('Run stays disabled until the prompt is valid; it says why, and the prompt is sent trimmed', async () => {
+    stubApi(decision('in'));
+    const h = open({ tools: [AI] });
+    await screen.findByText('In scope');
+    const run = screen.getByRole('button', { name: 'Run active scan' });
+    const field = screen.getByLabelText('Prompt');
+    expect(run).toHaveProperty('disabled', true);
+    expect(screen.getByText('Required.')).toBeTruthy();
+    fireEvent.change(field, { target: { value: 'abc' } });
+    expect(screen.getByText('the prompt needs at least 5 characters')).toBeTruthy();
+    expect(run).toHaveProperty('disabled', true);
+    fireEvent.change(field, { target: { value: '-u other.example' } });
+    expect(screen.getByText('the prompt can not start with "-"')).toBeTruthy();
+    fireEvent.change(field, { target: { value: `  Detect an exposed .env\nfile with APP_KEY ` } });
+    expect((field as HTMLTextAreaElement).value).toBe('  Detect an exposed .env file with APP_KEY ');
+    expect(screen.getByText('OK.')).toBeTruthy();
+    expect(screen.getByText(`${String(PROMPT.length)}/1000`)).toBeTruthy();
+    expect(run).toHaveProperty('disabled', false);
+    fireEvent.click(run);
+    expect(h.onConfirm).toHaveBeenCalledWith(PROMPT);
+  });
+
+  test('warns that the prompt goes to the cloud and the template is not reviewed', () => {
+    stubApi(decision('in'));
+    open({ tools: [AI] });
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.textContent).toContain('Run intrusive scan: nuclei AI template');
+    expect(dialog.textContent).toContain('External services: ProjectDiscovery cloud');
+    const warning = screen.getByTestId('active-run-prompt-warning').textContent;
+    expect(warning).toContain("sent to ProjectDiscovery's cloud, which keeps it");
+    expect(warning).toContain('Nobody reviews that template before it runs against lab.redwhale.test');
+  });
+
+  test('a tool without a prompt has no field and confirms with nothing', async () => {
+    stubApi(decision('in'));
+    const h = open();
+    expect(screen.queryByLabelText('Prompt')).toBeNull();
+    const run = screen.getByRole('button', { name: 'Run active scan' });
+    await waitFor(() => {
+      expect(run).toHaveProperty('disabled', false);
+    });
+    fireEvent.click(run);
+    expect(h.onConfirm).toHaveBeenCalledWith();
+  });
+
+  test('unavailable on this server: says why and never runs', async () => {
+    stubApi(decision('in'));
+    const h = open({ tools: [{ ...AI, unavailable: 'REDWHALE_PDCP_API_KEY is not set on the server: nuclei-ai needs it' }] });
+    await screen.findByText('In scope');
+    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: PROMPT } });
+    expect(screen.getByRole('alert').textContent).toContain('REDWHALE_PDCP_API_KEY is not set on the server');
+    const run = screen.getByRole('button', { name: 'Run active scan' });
+    expect(run).toHaveProperty('disabled', true);
+    fireEvent.click(run);
+    expect(h.onConfirm).not.toHaveBeenCalled();
+  });
+
+  test('Run group leaves it out and the dialog names it', async () => {
+    stubApi(decision('in'));
+    open({
+      tools: toolsThatRun(TOOLS, 'group', 'http', 'subdomain'),
+      leftOut: leftOutOfGroup(TOOLS, 'http', 'subdomain'),
+      group: { name: 'http', label: 'HTTP probing' },
+    });
+    expect(screen.queryByLabelText('Prompt')).toBeNull();
+    expect(screen.getByTestId('active-run-left-out').textContent).toBe('Left out: nuclei AI template needs a prompt: run it on its own.');
+    await screen.findByText('In scope');
+  });
+});
+
 describe('helpers', () => {
-  test('toolsThatRun: the tool, or the group members that take the node type', () => {
+  test('toolsThatRun: the tool, or the group members that take the node type (without prompt tools)', () => {
     expect(toolsThatRun(TOOLS, 'tool', 'httpx', 'subdomain')).toEqual([HTTPX]);
+    expect(toolsThatRun(TOOLS, 'tool', 'nuclei-ai', 'subdomain')).toEqual([AI]);
     expect(toolsThatRun(TOOLS, 'group', 'http', 'subdomain').map((t) => t.name)).toEqual(['lookup', 'httpx']);
+    expect(leftOutOfGroup(TOOLS, 'http', 'subdomain').map((t) => t.name)).toEqual(['nuclei-ai']);
+    expect(leftOutOfGroup(TOOLS, 'http', 'ip')).toEqual([]);
     expect(toolsThatRun(TOOLS, 'group', 'http', 'domain').map((t) => t.name)).toEqual(['httpx', 'dnsonly']);
     expect(toolsThatRun(undefined, 'tool', 'httpx', 'domain')).toEqual([]);
   });
@@ -176,6 +264,17 @@ describe('helpers', () => {
 });
 
 describe('startRun', () => {
+  test('sends the prompt for a tool, and returns what a group run left out', async () => {
+    const bodies: unknown[] = [];
+    const fetch = vi.fn((_url: string, init?: RequestInit) => {
+      bodies.push(typeof init?.body === 'string' ? JSON.parse(init.body) : null);
+      return Promise.resolve(json({ jobs: [], leftOut: [{ tool: 'nuclei-ai', reason: 'nuclei AI template needs a prompt: run it on its own' }] }, 201));
+    });
+    const res = await startRun({ kind: 'tool', tool: 'nuclei-ai', nodeId: 'n1', confirmActive: true, prompt: 'find .env' }, { fetch });
+    expect(res.leftOut?.[0]?.tool).toBe('nuclei-ai');
+    expect(bodies).toEqual([{ tool: 'nuclei-ai', nodeId: 'n1', confirmActive: true, prompt: 'find .env' }]);
+  });
+
   test('sends confirmActive only when confirmed, and a 428 becomes ConfirmRequired', async () => {
     const bodies: unknown[] = [];
     const fetch = vi.fn((_url: string, init?: RequestInit) => {

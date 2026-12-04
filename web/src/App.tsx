@@ -44,7 +44,7 @@ import { forgetDeleted } from '@/api/useLiveUpdates';
 import { HighlightsView } from '@/highlights/HighlightsView';
 import { ConfirmRequired, RunRefused, useRunnerStatus, useStartRun, useTools, type RunRequest } from '@/api/runner';
 import { scopeIsEmpty, useScopeRules, useScopeSettings } from '@/api/scope';
-import { ActiveRunDialog, needsConfirmation, toolsThatRun, type ActiveRunTarget } from '@/jobs/ActiveRunDialog';
+import { ActiveRunDialog, leftOutOfGroup, needsConfirmation, toolsThatRun, type ActiveRunTarget } from '@/jobs/ActiveRunDialog';
 import { JobsPanel } from '@/jobs/JobsPanel';
 import { RunnerIndicator } from '@/jobs/RunnerIndicator';
 import { ScopeBanner, ScopePanel } from '@/scope/ScopePanel';
@@ -269,6 +269,7 @@ export function App() {
     label: string;
     node: ActiveRunTarget;
     tools: ToolInfo[];
+    leftOut: ToolInfo[];
     group?: { name: string; label: string };
   } | null>(null);
   useLiveUpdates();
@@ -414,8 +415,9 @@ export function App() {
   /** Queues a run. The server decides (scope at queueing and again at the start); the header says what happened. */
   const runTool = (req: RunRequest, label: string) => {
     startRun.mutate(req, {
-      onSuccess: (jobs) => {
-        ui.showNotice(`${label}: queued ${String(jobs.length)} job${jobs.length === 1 ? '' : 's'}`);
+      onSuccess: ({ jobs, leftOut }) => {
+        const skipped = leftOut && leftOut.length > 0 ? `; left out ${leftOut.map((l) => l.reason).join('; ')}` : '';
+        ui.showNotice(`${label}: queued ${String(jobs.length)} job${jobs.length === 1 ? '' : 's'}${skipped}`);
         ui.openBottomPanel('jobs');
       },
       onError: (e) => {
@@ -490,7 +492,9 @@ export function App() {
             action === 'run-tool' ? { kind: 'tool', tool: name, nodeId: target.id } : { kind: 'group', group: name, nodeId: target.id };
           const label = `${action === 'run-tool' ? name : `group ${name}`} on ${target.label}`;
           const willRun = toolsThatRun(tools.data, req.kind, name, target.type);
-          if (needsConfirmation(willRun)) {
+          const leftOut = action === 'run-group' ? leftOutOfGroup(tools.data, name, target.type) : [];
+          // A prompt tool is never passive, but a prompt is only typed in the dialog: always ask.
+          if (needsConfirmation(willRun) || willRun.some((t) => t.takesPrompt)) {
             // It contacts the target: say exactly what and against what, and wait for "Run active scan".
             const groupInfo = action === 'run-group' ? tools.data?.groups.find((g) => g.name === name) : undefined;
             setActiveRun({
@@ -498,6 +502,7 @@ export function App() {
               label,
               node: { id: target.id, type: target.type, value: target.value, label: target.label },
               tools: willRun,
+              leftOut,
               ...(groupInfo ? { group: { name: groupInfo.name, label: groupInfo.label } } : {}),
             });
           } else {
@@ -878,9 +883,12 @@ export function App() {
           node={activeRun.node}
           tools={activeRun.tools}
           {...(activeRun.group ? { group: activeRun.group } : {})}
-          onConfirm={() => {
+          leftOut={activeRun.leftOut}
+          onConfirm={(prompt) => {
             setActiveRun(null);
-            runTool({ ...activeRun.req, confirmActive: true }, activeRun.label);
+            const req: RunRequest =
+              prompt !== undefined && activeRun.req.kind === 'tool' ? { ...activeRun.req, prompt, confirmActive: true } : { ...activeRun.req, confirmActive: true };
+            runTool(req, activeRun.label);
           }}
           onClose={() => {
             setActiveRun(null);

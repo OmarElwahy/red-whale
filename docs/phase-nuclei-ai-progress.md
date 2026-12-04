@@ -14,7 +14,7 @@ reuse.
 |---|---|---|
 | 1 | Plan + probe of `-ai` in the vuln image | done |
 | 2 | Tool definition, generic `secrets`, two-phase run.py, template check, refusal without a key; tests with a replayed fixture | done |
-| 3 | API (`prompt` on POST /jobs, prompt tools out of group runs, "unavailable" reason) + Run dialog prompt field and confirmation text | |
+| 3 | API (`prompt` on POST /jobs, prompt tools out of group runs, "unavailable" reason) + Run dialog prompt field and confirmation text | done |
 | 4 | Opt-in e2e against the lab (`REDWHALE_E2E_AI=1`, needs the key); docs (architecture §11/§13, tools/vuln/README.md, handoff row); manual checklist | |
 
 ## Decisions (user, 2026-12-03)
@@ -143,13 +143,46 @@ own. The step 4 e2e checks it live (only PD's API and the lab reached, no public
 - Removed `tools/subdomain/amass` and `sublist3r`: ignored, empty leftovers (only `__pycache__`) of the
   phase-subtools checkout, which broke runner-docker's "inconsistent definitions" test (its temp copy hit EEXIST).
 
+## Step 3 (2026-12-04)
+
+API:
+- `jobCreateSchema` has an optional `prompt`, checked with `promptProblem` (400 with its reason). `POST /api/jobs` passes it
+  to `orchestrator.enqueue`, which checks it again (needs/refuses a prompt, before the confirmation and `authorize()`).
+  `groupJobCreateSchema` is strict, so a group run with a prompt is a 400.
+- `ToolInfo` has `takesPrompt` and `unavailable`. `unavailable` comes from `Orchestrator.unavailable(def)` →
+  `secretProblem(def, secrets)` in `spec.ts`: "REDWHALE_PDCP_API_KEY is not set on the server: nuclei-ai needs it". It
+  never says a value.
+- Preflight answers 409 with that reason before Docker, the image, the confirmation and the scope (nothing stored, nothing
+  logged).
+- `POST /api/jobs/group` preflights only the tools that would run (a missing key on nuclei-ai doesn't block nuclei). The
+  201 body has `leftOut: [{ tool, reason }]` for the prompt tools that take the node's type ("nuclei AI template needs a
+  prompt: run it on its own"). With nothing else left the orchestrator answers 400 `prompt-tools-only`.
+- `RunnerOptions.secrets` (app.ts) lets tests pass their own secret lookup; the default stays the server's env.
+
+Web:
+- `RunRequest` (tool) has `prompt`; `startRun` returns the whole `JobsCreatedResponse`. The notice after a group run
+  names what was left out.
+- Run menu: a group's hint names its left-out prompt tools; a group of only prompt tools is disabled ("Every tool here
+  needs a prompt"); a tool (or a group that would run it) with `unavailable` is disabled with that reason.
+- Run dialog: for a prompt tool, a Prompt field (line breaks become spaces), the live `promptProblem` reason and a
+  count to 1000, and the warning: the prompt goes to ProjectDiscovery's cloud, which keeps it with the template, and
+  nobody reviews the template before it runs against the target (only the automatic check). "Run active scan" stays
+  disabled until the prompt is valid; it sends the trimmed prompt. A group run's dialog lists what is left out. An
+  unavailable tool shows the reason and can't be run.
+- A queued nuclei-ai job's argv (Jobs panel) shows the prompt and still `{target}`: the target is filled in when the job
+  starts, after the scope is checked again. Left as is (it is the command that will run).
+
+Tests: `server/test/api/jobs.test.ts` "prompt tools (nuclei-ai)" (tools list, queued with the prompt and the key only in
+the container env, bad/missing/unwanted prompts, 409 without the key, group left-out); `web/test/menu.test.ts` and
+`web/test/active-run-dialog.test.tsx` (prompt field, warning, unavailable, left-out, startRun body). typecheck, lint, 82
+test files, 1824 passed, 2 skipped.
+
 ## Next action
 
-Step 3:
-- `jobCreateSchema` gets an optional `prompt` (`promptProblem`); `POST /api/jobs` passes it on.
-- `ToolInfo` gets `takesPrompt` and `unavailable` (e.g. "REDWHALE_PDCP_API_KEY is not set on the server").
-- Preflight answers 409 with that reason.
-- `POST /api/jobs/group` names the prompt tools it left out.
-- Run dialog (`web/src/jobs/ActiveRunDialog.tsx`): a prompt field for prompt tools, the warning (PD's cloud keeps the
-  prompt; the template is not reviewed), and the tool disabled with its reason.
-- Jobs list: a queued prompt job's argv still has `{target}`.
+Step 4:
+- Opt-in e2e against the lab (`REDWHALE_E2E_AI=1`, needs `REDWHALE_PDCP_API_KEY`): run nuclei-ai through the
+  orchestrator with a fixed prompt, assert a finding, and that the container reached only api.projectdiscovery.io:443
+  and the lab (no public DNS).
+- Docs: architecture §6 (POST /jobs `prompt`, `leftOut`, ToolInfo `takesPrompt`/`unavailable`), §11 (secrets,
+  `{prompt}`, nuclei-ai's two phases and check), §13; `tools/vuln/README.md`; handoff row (`docs/handoff.md`).
+- Manual checklist in this file (menu, dialog, run, missing key).

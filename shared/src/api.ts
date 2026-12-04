@@ -16,7 +16,7 @@ import {
 } from './enums';
 import type { NodeType, Relation } from './enums';
 import { SCOPE_ACTIONS, SCOPE_DECISIONS, SCOPE_KINDS, SCOPE_MODES, SCOPE_SOURCES, TARGETABLE_TYPES } from './scope';
-import { JOB_STATUSES, JOB_TRIGGERS, TOOL_MODES } from './tools';
+import { JOB_STATUSES, JOB_TRIGGERS, TOOL_MODES, promptProblem } from './tools';
 
 // --- aggregate IDs ---------------------------------------------------------------------------------
 
@@ -691,6 +691,13 @@ export const toolInfoSchema = z.strictObject({
    */
   contacts: z.string().nullable(),
   timeoutSec: z.number().int(),
+  /**
+   * It runs from an analyst's prompt (`prompt` in POST /jobs; nuclei-ai). Never run by "Run group", which has no
+   * prompt to give.
+   */
+  takesPrompt: z.boolean(),
+  /** Why it can't run on this server at all (a secret it needs is not set), or null. */
+  unavailable: z.string().nullable(),
 });
 export type ToolInfo = z.infer<typeof toolInfoSchema>;
 
@@ -853,6 +860,14 @@ export const jobCreateSchema = z.strictObject({
   tool: z.string().min(1),
   nodeId: z.string().min(1),
   confirmActive: z.boolean().optional(),
+  /** Only for a tool that takes one (`takesPrompt`); any other refuses it. Stored in the job's argv. */
+  prompt: z
+    .string()
+    .superRefine((p, ctx) => {
+      const problem = promptProblem(p);
+      if (problem !== null) ctx.addIssue({ code: 'custom', message: problem });
+    })
+    .optional(),
 });
 export const groupJobCreateSchema = z.strictObject({
   group: z.string().min(1),
@@ -861,7 +876,12 @@ export const groupJobCreateSchema = z.strictObject({
 });
 export type JobCreateInput = z.input<typeof jobCreateSchema>;
 export type GroupJobCreateInput = z.input<typeof groupJobCreateSchema>;
-export const jobsCreatedResponseSchema = z.strictObject({ jobs: z.array(jobSchema) });
+/** A tool "Run group" did not queue, and why (it takes a prompt: run it on its own). */
+export const leftOutToolSchema = z.strictObject({ tool: z.string(), reason: z.string() });
+export type LeftOutTool = z.infer<typeof leftOutToolSchema>;
+/** `leftOut`: only from POST /jobs/group, when it skipped a tool that takes the node's type. */
+export const jobsCreatedResponseSchema = z.strictObject({ jobs: z.array(jobSchema), leftOut: z.array(leftOutToolSchema).optional() });
+export type JobsCreatedResponse = z.infer<typeof jobsCreatedResponseSchema>;
 
 export const CONFIRM_REQUIRED = 'confirm-required';
 /** 428: an active run without `confirmActive: true`. No job is stored and no scope decision is logged. */

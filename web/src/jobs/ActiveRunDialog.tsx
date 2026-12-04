@@ -2,8 +2,19 @@
 // §11). Asked every time, no "don't ask again". It shows what will run, against exactly which value, what it will
 // touch (the tool's own `contacts` text), the outside services, and what the scope says in active mode right now
 // (GET /scope/check: not logged; the server logs the real decision when the run is queued, and decides again).
-import { canonicalTarget, type NodeType, type TargetableType, type ToolInfo, type ToolMode, type ToolsResponse } from '@redwhale/shared';
-import { useEffect, useId } from 'react';
+// A tool that takes a prompt (nuclei-ai) gets its prompt here, with what happens to it; "Run group" leaves such tools
+// out and says so.
+import {
+  PROMPT_MAX_LENGTH,
+  canonicalTarget,
+  promptProblem,
+  type NodeType,
+  type TargetableType,
+  type ToolInfo,
+  type ToolMode,
+  type ToolsResponse,
+} from '@redwhale/shared';
+import { useEffect, useId, useState } from 'react';
 import { useScopeDecision } from '@/api/scope';
 import { RuleText, ScopeDecisionValue } from '@/components/ScopeDecision';
 import { Button } from '@/components/ui/button';
@@ -23,7 +34,10 @@ export interface ActiveRunDialogProps {
   tools: ToolInfo[];
   /** Set for "Run group". */
   group?: { name: string; label: string };
-  onConfirm: () => void;
+  /** "Run group": members that take this node's type but are left out (they need a prompt). */
+  leftOut?: ToolInfo[];
+  /** `prompt`: what the analyst typed, trimmed, when a tool takes one. */
+  onConfirm: (prompt?: string) => void;
   onClose: () => void;
 }
 
@@ -34,13 +48,29 @@ export function strongestMode(tools: readonly ToolInfo[]): ToolMode {
   return tools.reduce<ToolMode>((m, t) => (MODE_RANK[t.mode] > MODE_RANK[m] ? t.mode : m), 'passive');
 }
 
-/** The tools a "Run tool ▸" click would queue: the tool itself, or the group's members that take this node type. */
-export function toolsThatRun(all: ToolsResponse | undefined, kind: 'tool' | 'group', name: string, nodeType: NodeType): ToolInfo[] {
+/** A group's members that take this node type, in run order (prompt tools included). */
+function groupMembers(all: ToolsResponse | undefined, group: string, nodeType: NodeType): ToolInfo[] {
   const tools = all?.tools ?? [];
-  if (kind === 'tool') return tools.filter((t) => t.name === name);
-  const members = all?.groups.find((g) => g.name === name)?.tools ?? [];
+  const members = all?.groups.find((g) => g.name === group)?.tools ?? [];
   return members.flatMap((m) => tools.filter((t) => t.name === m && (t.accepts as readonly string[]).includes(nodeType)));
 }
+
+/**
+ * The tools a "Run tool ▸" click would queue: the tool itself, or the group's members that take this node type,
+ * except those that need a prompt (the server leaves them out of a group run).
+ */
+export function toolsThatRun(all: ToolsResponse | undefined, kind: 'tool' | 'group', name: string, nodeType: NodeType): ToolInfo[] {
+  if (kind === 'tool') return (all?.tools ?? []).filter((t) => t.name === name);
+  return groupMembers(all, name, nodeType).filter((t) => !t.takesPrompt);
+}
+
+/** "Run group": the members that take this node type but are left out because they need a prompt. */
+export function leftOutOfGroup(all: ToolsResponse | undefined, group: string, nodeType: NodeType): ToolInfo[] {
+  return groupMembers(all, group, nodeType).filter((t) => t.takesPrompt);
+}
+
+/** Why a group member is left out of a group run (the server's words too). */
+export const leftOutReason = (tool: Pick<ToolInfo, 'label'>): string => `${tool.label} needs a prompt: run it on its own`;
 
 /** Does running these need the confirmation? */
 export function needsConfirmation(tools: readonly ToolInfo[]): boolean {
@@ -72,8 +102,10 @@ function ModeBadge({ mode }: { mode: ToolMode }) {
   return <span className={cn('rounded border px-1 text-[10px] leading-4 font-medium uppercase', MODE_TONE[mode])}>{mode}</span>;
 }
 
-export function ActiveRunDialog({ node, tools, group, onConfirm, onClose }: ActiveRunDialogProps) {
+export function ActiveRunDialog({ node, tools, group, leftOut = [], onConfirm, onClose }: ActiveRunDialogProps) {
   const titleId = useId();
+  const promptId = useId();
+  const [prompt, setPrompt] = useState('');
   const target = canonicalValue(node.type, node.value);
   const mode = strongestMode(tools);
   const scope = useScopeDecision({ type: node.type, value: target, mode: 'active' });
@@ -91,6 +123,11 @@ export function ActiveRunDialog({ node, tools, group, onConfirm, onClose }: Acti
   const decision = scope.data?.decision;
   const allowed = decision === 'in';
   const what = group ? `group ${group.label}` : (tools[0]?.label ?? 'tool');
+  const prompted = tools.filter((t) => t.takesPrompt);
+  const needsPrompt = prompted.length > 0;
+  const problem = needsPrompt ? promptProblem(prompt) : null;
+  const unavailable = tools.flatMap((t) => (t.unavailable === null ? [] : [`${t.label}: ${t.unavailable}`]));
+  const canRun = allowed && problem === null && unavailable.length === 0;
 
   return (
     <div
@@ -134,6 +171,50 @@ export function ActiveRunDialog({ node, tools, group, onConfirm, onClose }: Acti
           ))}
         </ul>
 
+        {leftOut.length > 0 && (
+          <p className="text-muted-foreground text-xs" data-testid="active-run-left-out">
+            Left out: {leftOut.map(leftOutReason).join('; ')}.
+          </p>
+        )}
+
+        {needsPrompt && (
+          <div className="flex flex-col gap-1 text-sm">
+            <label htmlFor={promptId} className="font-medium">
+              Prompt
+            </label>
+            <textarea
+              id={promptId}
+              rows={3}
+              maxLength={PROMPT_MAX_LENGTH * 2}
+              value={prompt}
+              placeholder="What to look for, e.g. an exposed .env file with APP_KEY or DB_PASSWORD"
+              className="bg-background rounded-md border px-2 py-1 font-mono text-xs"
+              aria-describedby={`${promptId}-help`}
+              onChange={(e) => {
+                // One line: a pasted line break becomes a space.
+                setPrompt(e.target.value.replace(/\r?\n/g, ' '));
+              }}
+            />
+            <p id={`${promptId}-help`} className="text-muted-foreground flex justify-between gap-2 text-xs">
+              <span>{prompt.trim() === '' ? 'Required.' : (problem ?? 'OK.')}</span>
+              <span>
+                {Array.from(prompt.trim()).length}/{PROMPT_MAX_LENGTH}
+              </span>
+            </p>
+            <p className="rounded-md border border-red-500/50 p-2 text-xs text-red-700 dark:text-red-300" data-testid="active-run-prompt-warning">
+              Your prompt is sent to ProjectDiscovery&apos;s cloud, which keeps it with the template it generates. Nobody
+              reviews that template before it runs against {target}: RED WHALE only checks it automatically (HTTP only,
+              requests only to this target) and refuses it otherwise.
+            </p>
+          </div>
+        )}
+
+        {unavailable.map((u) => (
+          <p key={u} role="alert" className="text-xs text-red-700 dark:text-red-300">
+            Can&apos;t run on this server: {u}
+          </p>
+        ))}
+
         <div className="rounded-md border p-2 text-sm" aria-label="Scope decision">
           <p className="text-muted-foreground text-xs">Scope, active mode (checked now, not logged; the server decides again when it runs)</p>
           {scope.isPending && <p className="text-muted-foreground">Checking the scope…</p>}
@@ -163,7 +244,14 @@ export function ActiveRunDialog({ node, tools, group, onConfirm, onClose }: Acti
           <Button variant="ghost" onClick={onClose} autoFocus>
             Cancel
           </Button>
-          <Button className="bg-amber-600 text-white hover:bg-amber-700" disabled={!allowed} onClick={onConfirm}>
+          <Button
+            className="bg-amber-600 text-white hover:bg-amber-700"
+            disabled={!canRun}
+            onClick={() => {
+              if (needsPrompt) onConfirm(prompt.trim());
+              else onConfirm();
+            }}
+          >
             Run active scan
           </Button>
         </div>

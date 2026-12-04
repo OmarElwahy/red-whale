@@ -140,27 +140,43 @@ const badges = (mode: ToolMode, external: boolean): MenuBadge[] => [
   ...(external ? [{ text: 'external', tone: 'external' as const }] : []),
 ];
 
-/** "Run tool ▸": each group that has a tool for this node type first, then each such tool on its own. */
+/**
+ * "Run tool ▸": each group that has a tool for this node type first, then each such tool on its own. A group run
+ * leaves out the tools that need a prompt (and says so); a tool the server can't run (`unavailable`) is disabled.
+ */
 export function runItems(node: GraphNode, run: RunContext): MenuItem[] {
   const tools = (run.tools?.tools ?? []).filter((t) => (t.accepts as readonly string[]).includes(node.type));
   const items: MenuItem[] = [];
   for (const group of run.tools?.groups ?? []) {
-    const members = tools.filter((t) => t.group === group.name);
-    if (members.length === 0) continue;
+    const all = tools.filter((t) => t.group === group.name);
+    if (all.length === 0) continue;
+    const members = all.filter((t) => !t.takesPrompt);
+    const leftOut = all.filter((t) => t.takesPrompt);
+    const note = leftOut.length > 0 ? ` (left out: ${leftOut.map((t) => t.label).join(', ')}, which needs a prompt)` : '';
+    if (members.length === 0) {
+      items.push({
+        action: 'run-group',
+        name: group.name,
+        label: `Run group: ${group.label}`,
+        disabled: true,
+        hint: 'Every tool here needs a prompt. Run them one at a time.',
+      });
+      continue;
+    }
     // The group's strongest mode decides (any active tool makes the group active).
     const mode = members.find((t) => t.mode === 'intrusive')?.mode ?? members.find((t) => t.mode === 'active')?.mode ?? 'passive';
-    const why = blocked(node, mode, run, group.name);
+    const why = blocked(node, mode, run, group.name) ?? members.find((t) => t.unavailable !== null)?.unavailable ?? null;
     items.push({
       action: 'run-group',
       name: group.name,
       label: `Run group: ${group.label}`,
       badges: badges(mode, members.some((t) => t.external.length > 0)),
-      hint: why ?? `${members.map((t) => t.label).join(', ')}: one job each`,
+      hint: why ?? `${members.map((t) => t.label).join(', ')}: one job each${note}`,
       ...(why === null ? {} : { disabled: true }),
     });
   }
   for (const tool of tools) {
-    const why = blocked(node, tool.mode, run, tool.group);
+    const why = blocked(node, tool.mode, run, tool.group) ?? tool.unavailable;
     items.push({
       action: 'run-tool',
       name: tool.name,

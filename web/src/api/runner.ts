@@ -10,6 +10,7 @@ import {
   runnerStatusSchema,
   toolsResponseSchema,
   type Job,
+  type JobsCreatedResponse,
   type JobDetailResponse,
   type JobsResponse,
   type RunnerStatus,
@@ -80,8 +81,11 @@ export class ConfirmRequired extends Error {
   }
 }
 
-/** `confirmActive`: the analyst confirmed it in the active-run dialog (needed for any tool that isn't passive). */
-export type RunRequest = ({ kind: 'tool'; tool: string; nodeId: string } | { kind: 'group'; group: string; nodeId: string }) & {
+/**
+ * `confirmActive`: the analyst confirmed it in the active-run dialog (needed for any tool that isn't passive).
+ * `prompt`: what the analyst typed there, for a tool that takes one (a group run never has one).
+ */
+export type RunRequest = ({ kind: 'tool'; tool: string; nodeId: string; prompt?: string } | { kind: 'group'; group: string; nodeId: string }) & {
   confirmActive?: boolean;
 };
 
@@ -89,12 +93,12 @@ export type RunRequest = ({ kind: 'tool'; tool: string; nodeId: string } | { kin
  * POST /api/jobs or /api/jobs/group. A 403 becomes RunRefused (with the reason), a 428 ConfirmRequired; other errors
  * stay ApiError.
  */
-export async function startRun(req: RunRequest, options: { fetch?: Fetch } = {}): Promise<Job[]> {
+export async function startRun(req: RunRequest, options: { fetch?: Fetch } = {}): Promise<JobsCreatedResponse> {
   const doFetch = options.fetch ?? fetch;
   const confirm = req.confirmActive === true ? { confirmActive: true } : {};
   const [path, payload] =
     req.kind === 'tool'
-      ? ['/api/jobs', { tool: req.tool, nodeId: req.nodeId, ...confirm }]
+      ? ['/api/jobs', { tool: req.tool, nodeId: req.nodeId, ...confirm, ...(req.prompt === undefined ? {} : { prompt: req.prompt }) }]
       : ['/api/jobs/group', { group: req.group, nodeId: req.nodeId, ...confirm }];
   const res = await doFetch(path, {
     method: 'POST',
@@ -113,7 +117,7 @@ export async function startRun(req: RunRequest, options: { fetch?: Fetch } = {})
     const body = z.object({ error: z.string() }).safeParse(await res.json().catch(() => undefined));
     throw new ApiError(res.status, body.success ? body.data.error : `${String(res.status)} ${res.statusText}`.trim());
   }
-  return jobsCreatedResponseSchema.parse(await res.json()).jobs;
+  return jobsCreatedResponseSchema.parse(await res.json());
 }
 
 export function useStartRun() {

@@ -20,6 +20,7 @@ import {
 import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { TOOLS_DIR, loadCatalog } from '../../src/runner/catalog';
+import type { SecretLookup } from '../../src/runner/spec';
 import { FakeRuntime, type FakeBehavior } from '../fakeRuntime';
 import { baseDoc, tempDir } from '../helpers';
 import { HOST, body, error, idOf, ingestExamples, testApi } from './helpers';
@@ -42,12 +43,12 @@ const finds = (tool: string): FakeBehavior => ({ files: { 'result.json': result(
 
 async function setup(
   behave: (tool: string) => FakeBehavior = finds,
-  { image = true, scope = true, maxJobs = 2, tools = catalog } = {},
+  { image = true, scope = true, maxJobs = 2, tools = catalog, secrets = undefined as SecretLookup | undefined } = {},
 ) {
   const rt = new FakeRuntime((spec) => behave(spec.body.Labels['redwhale.tool'] ?? ''));
   if (image) rt.addImage(tools.imageRef('subdomain'), { 'redwhale.group': 'subdomain' });
   const jobsDir = join(tempDir(), 'jobs');
-  const api = await testApi({ runner: { runtime: rt, catalog: tools, jobsDir, maxJobs } });
+  const api = await testApi({ runner: { runtime: rt, catalog: tools, jobsDir, maxJobs, ...(secrets ? { secrets } : {}) } });
   ingestExamples(api.db);
   if (scope) body(await api.send('POST', '/api/scope/rules', { kind: 'domain', value: 'example.com', action: 'include' }), 201, scopeRuleSchema);
   const domain = idOf(api.db, 'example.com');
@@ -347,6 +348,87 @@ describe('active runs: 428 confirm-required', () => {
     body(await api.send('POST', '/api/jobs', { tool: 'crtsh', nodeId: domain, confirmActive: true }), 201, jobsCreatedResponseSchema);
     error(await api.send('POST', '/api/jobs', { tool: 'subfinder', nodeId: domain, confirmActive: 'yes' }), 400);
     await orch.idle();
+  });
+});
+
+describe('prompt tools (nuclei-ai)', () => {
+  const KEY = 'pdcp-test-key-0000';
+  const withKey: SecretLookup = (name) => (name === 'REDWHALE_PDCP_API_KEY' ? KEY : undefined);
+  const PROMPT = 'Detect an exposed .git/config file';
+  async function vuln(secrets: SecretLookup = withKey) {
+    const s = await setup(() => ({ exitCode: 1, stderr: 'no result\n' }), { secrets });
+    s.rt.addImage(catalog.imageRef('vuln'), { 'redwhale.group': 'vuln' });
+    body(await s.api.send('PATCH', '/api/scope/settings', { passiveOnly: false }), 200, z.unknown());
+    body(await s.api.send('POST', '/api/scope/rules', { kind: 'wildcard', value: '*.example.com', action: 'include' }), 201, scopeRuleSchema);
+    return { ...s, url: idOf(s.api.db, 'https://dev.example.com/.git/config') };
+  }
+
+  test('GET /api/tools says which tools take a prompt and why one is unavailable (never the value)', async () => {
+    const off = body(await (await vuln(() => undefined)).api.get('/api/tools'), 200, toolsResponseSchema);
+    expect(off.tools.find((t) => t.name === 'nuclei-ai')).toMatchObject({
+      takesPrompt: true,
+      unavailable: 'REDWHALE_PDCP_API_KEY is not set on the server: nuclei-ai needs it',
+    });
+    expect(off.tools.find((t) => t.name === 'nuclei')).toMatchObject({ takesPrompt: false, unavailable: null });
+    const on = await (await vuln()).api.get('/api/tools');
+    expect(body(on, 200, toolsResponseSchema).tools.find((t) => t.name === 'nuclei-ai')?.unavailable).toBeNull();
+    expect(on.body).not.toContain(KEY);
+  });
+
+  test('queued with its prompt in argv; the key goes only into the container env', async () => {
+    const { api, rt, orch, url } = await vuln();
+    const created = body(
+      await api.send('POST', '/api/jobs', { tool: 'nuclei-ai', nodeId: url, confirmActive: true, prompt: `  ${PROMPT} ` }),
+      201,
+      jobsCreatedResponseSchema,
+    );
+    expect(created.leftOut).toBeUndefined();
+    expect(created.jobs[0]).toMatchObject({ tool: 'nuclei-ai', mode: 'intrusive', status: 'queued' });
+    expect(created.jobs[0]?.argv).toContain(PROMPT);
+    await orch.idle();
+    const spec = rt.created.at(-1);
+    expect(spec?.body.Cmd).toContain(PROMPT);
+    expect(spec?.body.Cmd).toContain('https://dev.example.com/.git/config');
+    expect(spec?.body.Env).toContain(`PDCP_API_KEY=${KEY}`);
+    const job = body(await api.get(`/api/jobs/${String(created.jobs[0]?.id)}`), 200, jobDetailResponseSchema);
+    expect(JSON.stringify(job)).not.toContain(KEY);
+    expect(JSON.stringify(body(await api.get('/api/jobs'), 200, jobsResponseSchema))).not.toContain(KEY);
+  });
+
+  test('a bad, missing or unwanted prompt is a 400; nothing stored, nothing logged', async () => {
+    const { api, url } = await vuln();
+    const send = (extra: Record<string, unknown>, tool = 'nuclei-ai') => api.send('POST', '/api/jobs', { tool, nodeId: url, confirmActive: true, ...extra });
+    error(await send({}), 400, 'nuclei-ai needs a prompt');
+    error(await send({ prompt: 'abc' }), 400, 'at least 5 characters');
+    error(await send({ prompt: 'two\nlines here' }), 400, 'one line');
+    error(await send({ prompt: '-ai-flag injected' }), 400, 'can not start with "-"');
+    error(await send({ prompt: 'x'.repeat(1001) }), 400, 'at most 1000');
+    error(await send({ prompt: 42 }), 400);
+    error(await send({ prompt: PROMPT }, 'nuclei'), 400, 'nuclei does not take a prompt');
+    error(await api.send('POST', '/api/jobs/group', { group: 'vuln', nodeId: url, confirmActive: true, prompt: PROMPT }), 400);
+    expect(body(await api.get('/api/jobs'), 200, jobsResponseSchema).total).toBe(0);
+    expect(body(await api.get('/api/scope/log?source=run'), 200, scopeLogResponseSchema).total).toBe(0);
+  });
+
+  test('without the key: a 409 with the reason before the confirmation; nothing stored, nothing logged', async () => {
+    const { api, url } = await vuln(() => undefined);
+    error(await api.send('POST', '/api/jobs', { tool: 'nuclei-ai', nodeId: url, prompt: PROMPT }), 409, 'REDWHALE_PDCP_API_KEY is not set on the server');
+    expect(body(await api.get('/api/jobs'), 200, jobsResponseSchema).total).toBe(0);
+    expect(body(await api.get('/api/scope/log?source=run'), 200, scopeLogResponseSchema).total).toBe(0);
+  });
+
+  test('Run group leaves the prompt tool out and names it (with or without the key)', async () => {
+    for (const secrets of [withKey, () => undefined]) {
+      const { api, orch, url } = await vuln(secrets);
+      const created = body(
+        await api.send('POST', '/api/jobs/group', { group: 'vuln', nodeId: url, confirmActive: true }),
+        201,
+        jobsCreatedResponseSchema,
+      );
+      expect(created.jobs.map((j) => j.tool)).toEqual(['nuclei']);
+      expect(created.leftOut).toEqual([{ tool: 'nuclei-ai', reason: 'nuclei AI template needs a prompt: run it on its own' }]);
+      await orch.idle();
+    }
   });
 });
 

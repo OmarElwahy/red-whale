@@ -100,6 +100,17 @@ export class MissingSecret extends Error {
 export type SecretLookup = (serverEnvName: string) => string | undefined;
 export const processEnvSecrets: SecretLookup = (name) => process.env[name];
 
+/** Why the tool can't run on this server (a secret it needs is missing or unusable), or null. Never says a value. */
+export function secretProblem(def: ToolDef, lookup: SecretLookup): string | null {
+  try {
+    secretEnv(def, lookup);
+    return null;
+  } catch (e) {
+    if (e instanceof MissingSecret) return e.message;
+    throw e;
+  }
+}
+
 export function secretEnv(def: ToolDef, lookup: SecretLookup): string[] {
   return (def.secrets ?? []).map((name) => {
     const from = secretEnvName(name);

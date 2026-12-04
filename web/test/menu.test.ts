@@ -116,7 +116,7 @@ describe('safeHttpUrl', () => {
 describe('run tool submenu', () => {
   const SUBFINDER: ToolInfo = {
     name: 'subfinder', group: 'subdomain', label: 'subfinder', description: null, mode: 'passive',
-    accepts: ['domain'], external: ['crt.sh', 'OTX'], contacts: null, timeoutSec: 600,
+    accepts: ['domain'], external: ['crt.sh', 'OTX'], contacts: null, timeoutSec: 600, takesPrompt: false, unavailable: null,
   };
   const CRTSH: ToolInfo = { ...SUBFINDER, name: 'crtsh', label: 'crt.sh', external: ['crt.sh'], timeoutSec: 420 };
   const TOOLS: ToolsResponse = {
@@ -171,6 +171,33 @@ describe('run tool submenu', () => {
     expect(runItems(domain(), run({ tools: active }))[1]).toMatchObject({ disabled: true, hint: 'Passive-only mode is on (Scope panel).' });
     expect(runItems(domain(), run({ tools: active }))[0]?.badges?.[0]).toEqual({ text: 'active', tone: 'active' });
     expect(runItems(domain(), run({ tools: active, passiveOnly: false }))[1]?.disabled).toBeUndefined();
+  });
+
+  test('Run group leaves out a tool that needs a prompt and says so; the tool itself is offered on its own', () => {
+    const AI: ToolInfo = { ...SUBFINDER, name: 'ai', label: 'AI template', mode: 'intrusive', external: ['PD cloud'], takesPrompt: true };
+    const group = { name: 'subdomain', label: 'subdomain enumeration', image: 'redwhale-tools/subdomain:abc', imageStatus: 'built' as const };
+    const withAi: ToolsResponse = { groups: [{ ...group, tools: ['subfinder', 'crtsh', 'ai'] }], tools: [SUBFINDER, CRTSH, AI] };
+    const items = runItems(domain(), run({ tools: withAi, passiveOnly: false }));
+    expect(items[0]).toMatchObject({ action: 'run-group', hint: 'subfinder, crt.sh: one job each (left out: AI template, which needs a prompt)' });
+    expect(items[0]?.badges?.[0]).toEqual({ text: 'passive', tone: 'passive' });
+    expect(items[3]).toMatchObject({ action: 'run-tool', name: 'ai', badges: [{ text: 'intrusive', tone: 'intrusive' }, { text: 'external', tone: 'external' }] });
+    expect(items[3]?.disabled).toBeUndefined();
+    const only: ToolsResponse = { groups: [{ ...group, tools: ['ai'] }], tools: [AI] };
+    expect(runItems(domain(), run({ tools: only, passiveOnly: false }))[0]).toMatchObject({
+      disabled: true,
+      hint: 'Every tool here needs a prompt. Run them one at a time.',
+    });
+  });
+
+  test('a tool the server can not run (a missing key) is disabled with the reason, and so is a group that would run it', () => {
+    const why = 'REDWHALE_PDCP_API_KEY is not set on the server: subfinder needs it';
+    const off: ToolsResponse = { ...TOOLS, tools: [{ ...SUBFINDER, unavailable: why }, CRTSH] };
+    const items = runItems(domain(), run({ tools: off }));
+    expect(items.map((i) => [i.name, i.disabled, i.hint])).toEqual([
+      ['subdomain', true, why],
+      ['subfinder', true, why],
+      ['crtsh', undefined, 'Contacts crt.sh'],
+    ]);
   });
 
   test('a server without the runner says why', () => {

@@ -18,6 +18,7 @@ import type { ToolDef } from './runner/defs';
 import { ingestFinish } from './runner/finish';
 import { Orchestrator } from './runner/orchestrator';
 import type { ContainerRuntime, NetworkSpec } from './runner/runtime';
+import type { SecretLookup } from './runner/spec';
 import { TakeoverScheduler } from './takeover/scheduler';
 import { Broadcaster } from './ws';
 
@@ -57,6 +58,8 @@ export interface RunnerOptions {
   network?: NetworkSpec;
   /** Auto takeover-check jobs queued at once at most (REDWHALE_AUTO_MAX_QUEUED, default 10). */
   autoMaxQueued?: number;
+  /** Where tools' secrets come from (default: the server's env, REDWHALE_<NAME>); tests pass their own. */
+  secrets?: SecretLookup;
 }
 
 /**
@@ -108,7 +111,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   let runner: RunnerContext | null = null;
   let scheduler: TakeoverScheduler | null = null;
   if (options.runner) {
-    const { runtime, catalog, jobsDir, maxJobs, timeoutMs, network, autoMaxQueued } = options.runner;
+    const { runtime, catalog, jobsDir, maxJobs, timeoutMs, network, autoMaxQueued, secrets } = options.runner;
     const orchestrator = new Orchestrator({
       db,
       runtime,
@@ -116,6 +119,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       ...(maxJobs === undefined ? {} : { maxConcurrent: maxJobs }),
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
       ...(network === undefined ? {} : { network }),
+      ...(secrets === undefined ? {} : { secrets }),
       finish: ingestFinish({
         db,
         jobsDir,

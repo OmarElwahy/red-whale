@@ -2,7 +2,7 @@
 // `maxConcurrent` run at once. Every container start is preceded by a fresh authorize(): the decision taken when
 // the job was queued is never reused. What happens after a container exits (fetch /out, ingest) is the `finish`
 // hook (job.ts); this file owns the lifecycle: queue → re-check → create → start → wait/timeout/cancel → clean up.
-import { compileScope, promptProblem, scopeModeFor, type JobTrigger } from '@redwhale/shared';
+import { compileScope, promptProblem, scopeModeFor, type JobTrigger, type LeftOutTool } from '@redwhale/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { jobs, nodes, runnerState } from '../db/schema';
@@ -11,7 +11,7 @@ import { currentScope } from '../scope/store';
 import { PROMPT_PLACEHOLDER, takesPrompt, type GroupDef, type ToolDef } from './defs';
 import { toolsNetwork } from './network';
 import type { ContainerRuntime, ContainerSpec, NetworkSpec, RuntimePing } from './runtime';
-import { LABEL_JOB, LABEL_WORKSPACE, containerSpec, processEnvSecrets, secretEnv, type SecretLookup } from './spec';
+import { LABEL_JOB, LABEL_WORKSPACE, containerSpec, processEnvSecrets, secretEnv, secretProblem, type SecretLookup } from './spec';
 
 export type JobRow = typeof jobs.$inferSelect;
 
@@ -86,7 +86,8 @@ export type EnqueueError =
     }
   | { ok: false; code: 'refused'; error: string; jobs: JobRow[] };
 
-export type EnqueueResult = { ok: true; jobs: JobRow[] } | EnqueueError;
+/** `leftOut`: tools a group run skipped although they take the node's type (they need a prompt). */
+export type EnqueueResult = { ok: true; jobs: JobRow[]; leftOut?: LeftOutTool[] } | EnqueueError;
 
 export type CancelResult = { ok: true; job: JobRow } | { ok: false; code: 'unknown' | 'finished'; error: string };
 
@@ -196,7 +197,17 @@ export class Orchestrator {
     if (defs.length === 0) {
       return { ok: false, code: 'prompt-tools-only', error: `every tool in ${groupName} needs a prompt: run them one at a time` };
     }
-    return this.enqueueTools(defs, nodeId, { ...options, prompt: undefined });
+    const result = this.enqueueTools(defs, nodeId, { ...options, prompt: undefined });
+    const type = result.ok ? result.jobs[0]?.targetType : undefined;
+    const leftOut = all
+      .filter((d) => takesPrompt(d) && type !== undefined && (d.accepts as readonly string[]).includes(type))
+      .map((d) => ({ tool: d.name, reason: `${d.label} needs a prompt: run it on its own` }));
+    return result.ok && leftOut.length > 0 ? { ...result, leftOut } : result;
+  }
+
+  /** Why this tool can't run on this server at all (a secret it needs is not set), or null. */
+  unavailable(def: ToolDef): string | null {
+    return secretProblem(def, this.secrets);
   }
 
   private enqueueTools(defs: readonly ToolDef[], nodeId: string, options: EnqueueOptions): EnqueueResult {
