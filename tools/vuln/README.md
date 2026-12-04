@@ -1,11 +1,13 @@
 # Tool group: vulnerability scanning (`vuln`)
 
-Image `redwhale-tools/vuln:<hash>` (`pnpm tools:build vuln`). One tool, nuclei, **active**: the server asks for
-`confirmActive`, passive-only must be off, and the target must be in scope.
+Image `redwhale-tools/vuln:<hash>` (`pnpm tools:build vuln`). Two tools: nuclei (**active**) and nuclei-ai
+(**intrusive**, needs a ProjectDiscovery key). For both the server asks for `confirmActive`, passive-only must be off,
+and the target must be in scope. "Run group" runs nuclei only (nuclei-ai needs a prompt).
 
 | Tool | Version | Mode | Accepts | Contacts | External |
 |---|---|---|---|---|---|
 | `nuclei` | v3.11.1 (2026-08-08), templates v10.5.1 (2026-10-23) | active | url | about 11,000 HTTP requests to the URL's host (≤ 5/s, up to 55 minutes); no intrusive, fuzzing or brute-force templates; no out-of-band callbacks; no redirects | none |
+| `nuclei-ai` | the same nuclei | intrusive | url | a template generated from the analyst's prompt, not reviewed by anyone, after an automatic check (HTTP only, only the URL): ≤ 5/s, up to 12 minutes; no out-of-band callbacks; no redirects | ProjectDiscovery cloud (`api.projectdiscovery.io`): the prompt, never the target |
 
 ## Image
 
@@ -73,3 +75,32 @@ Findings:
 
 Fixture: a real capture against the lab (`fixtures/NOTE.md`). Lab: `/.git/config` and `/.env` with fake contents
 (`lab/README.md`). e2e: `server/test/nuclei.e2e.test.ts` (fast: 4 templates; full: `REDWHALE_E2E_SLOW=1`).
+
+## nuclei-ai
+
+`run.py --target <url> --prompt <text> --out /out`. Needs `PDCP_API_KEY` in its env: the server passes it from its own
+`REDWHALE_PDCP_API_KEY` (`secrets` in tool.json) and only into this container. Without it the tool is disabled in the
+UI with the reason, and the API answers 409.
+
+1. **Generate:** `nuclei -ai <prompt> -duc -nc -r <resolvers>` with the key and no target. ProjectDiscovery's cloud
+   gets the prompt (5–1000 characters, one line) and keeps it with the template. The request goes through run.py's
+   CONNECT proxy on 127.0.0.1 (`HTTPS_PROXY`), which allows only `api.projectdiscovery.io:443`, resolved by Docker's
+   DNS (without it nuclei asked Cloudflare's public DNS). Any other connection is refused and fails the job. nuclei's
+   config and templates dir live in `/tmp` (`.templates-config.json`; the image's are read-only).
+2. **Check** (`check_template`, strict): only the top-level keys `id`, `info`, `http`, `variables`; every path starts
+   with `{{BaseURL}}` or `{{RootURL}}`; outside `info` no literal URL, `@Host`, fixed port, other Host header,
+   interactsh/OAST, `redirects: true`, YAML anchors/aliases/tags/flow collections; at most 64 KB. A refused template
+   never runs: the job fails with the problems, and raw.txt keeps the template.
+3. **Scan:** the checked bytes, in a process whose env has no key: `-pt http -etags dos -ni -dr -duc -rl 5 -c 5
+   -retries 1 -timeout 10 -mt 12m` and own resolvers, in a 900 s job.
+
+Findings: nuclei's parser (above), plus `data.ai: true`, `prompt`, `ai_template` (≤ 16 KB), `ai_template_id`
+(ProjectDiscovery's ID); the matched URL's `data.source` is `nuclei-ai`. The value is the template's ID (a CVE wins),
+so two runs may give the same check different names: accepted. raw.txt has three sections, each starting with
+`### RED WHALE nuclei-ai:`: the prompt, the template (with its PD ID and length, so nuclei's output can't forge a
+section), nuclei's JSON lines. The key is scrubbed from everything run.py writes.
+
+Fixture: the step 1 lab probe, anonymized (`nuclei-ai/fixtures/NOTE.md`). Unit tests `test_nuclei_ai.py` (the check,
+both phases with a fake nuclei, the proxy). e2e: `server/test/nuclei-ai.e2e.test.ts`, opt-in (`REDWHALE_E2E_AI=1` and
+`REDWHALE_PDCP_API_KEY`; it sends one prompt to ProjectDiscovery): the run, the AI data, the key nowhere, and every
+address the container reached (loopback, PD's API and the lab, both on 443; no public DNS).

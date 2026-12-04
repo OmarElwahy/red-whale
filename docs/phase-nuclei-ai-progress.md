@@ -15,7 +15,7 @@ reuse.
 | 1 | Plan + probe of `-ai` in the vuln image | done |
 | 2 | Tool definition, generic `secrets`, two-phase run.py, template check, refusal without a key; tests with a replayed fixture | done |
 | 3 | API (`prompt` on POST /jobs, prompt tools out of group runs, "unavailable" reason) + Run dialog prompt field and confirmation text | done |
-| 4 | Opt-in e2e against the lab (`REDWHALE_E2E_AI=1`, needs the key); docs (architecture §11/§13, tools/vuln/README.md, handoff row); manual checklist | |
+| 4 | Opt-in e2e against the lab (`REDWHALE_E2E_AI=1`, needs the key); docs (architecture §11/§13, tools/vuln/README.md, handoff row); manual checklist | done (e2e written, not yet run live) |
 
 ## Decisions (user, 2026-12-03)
 
@@ -177,12 +177,53 @@ the container env, bad/missing/unwanted prompts, 409 without the key, group left
 `web/test/active-run-dialog.test.tsx` (prompt field, warning, unavailable, left-out, startRun body). typecheck, lint, 82
 test files, 1824 passed, 2 skipped.
 
+## Step 4 (2026-12-04)
+
+- **e2e** `server/test/nuclei-ai.e2e.test.ts`, skipped unless `REDWHALE_E2E_AI=1` (and Docker, the vuln and lab
+  images); fails at once if `REDWHALE_PDCP_API_KEY` is empty. Through the orchestrator against the lab with the
+  Laravel `.env` prompt: job succeeded, raw.txt sections, scan `success` with no errors, a vulnerability under
+  `/.env` with `ai: true` + prompt + template, the lab's fake APP_KEY masked in the DB, the key in no table, no job
+  file. Contacts: `server/test/nuclei_ai_contacts.py`, a test-only wrapper (`python3 -I -c <wrapper> --target …`, via
+  a test catalog) polls `/proc/net/*` while the real run.py runs and prints every remote address plus what
+  `api.projectdiscovery.io` resolves to. Allowed: loopback (run.py's proxy, Docker's DNS at 127.0.0.11), PD's API on
+  443, the lab on 443; nothing on :53 except loopback. The lab log: `/.env` fetched, nothing for the redirect's host.
+  Checked offline in the image (no network, no key): the wrapper runs run.py and reports. **Not run live yet**: it
+  needs the analyst's key (item 9 below).
+- **Docs:** architecture §6 (GET /tools `takesPrompt`/`unavailable`, POST /jobs `prompt` + 409, /jobs/group
+  `leftOut`), §11 (`{prompt}`, `secrets`, a nuclei-ai paragraph), §13 (six rows); `tools/vuln/README.md` (table row
+  and a nuclei-ai section); `docs/handoff.md` (status row, key decision, open item: replace the exposed key);
+  CLAUDE.md's `dev:server` line names `REDWHALE_PDCP_API_KEY`.
+
+## Manual checklist
+
+Before: the vuln image is current (`pnpm tools:build vuln` says up to date), `pnpm lab:up`. Use a **new** PD key.
+
+1. Without the key: `pnpm dev`. Right-click a url node → Run tool: "nuclei AI template" is greyed out, its tooltip
+   "REDWHALE_PDCP_API_KEY is not set on the server: nuclei-ai needs it". "Run group: Vulnerability scanning" is
+   enabled; its tooltip says nuclei AI template is left out.
+2. Stop the server. In that terminal set the key (it stays in that terminal only), then start again:
+   `$env:REDWHALE_PDCP_API_KEY = "<your new key>"`, then `pnpm dev`.
+3. Scope: include `lab.redwhale.test` and `172.29.250.10`; passive-only off. Add the url `https://lab.redwhale.test/`
+   (Add node) if it isn't there.
+4. Run tool → nuclei AI template: the dialog is "Run intrusive scan", lists External services: ProjectDiscovery
+   cloud, shows the Prompt field and the red warning (PD keeps the prompt; nobody reviews the template).
+   "Run active scan" is disabled until the prompt is valid: type `abc` (needs 5 characters), `-x test` (can't start
+   with "-"), paste two lines (they become one).
+5. Prompt `Detect an exposed Laravel .env file at /.env that contains APP_KEY or DB_PASSWORD lines` → Run. The job
+   succeeds within a minute or two; `https://lab.redwhale.test/.env` gets a vulnerability; its side panel shows the
+   data with `ai: true`, the prompt and the template.
+6. Jobs → the job → raw output: three `### RED WHALE nuclei-ai:` sections (prompt, template, nuclei output). The
+   command shows the prompt. Your key is in none of stdout, stderr, raw.
+7. A prompt that asks for another host, e.g. `Send a GET request to https://example.com/status and match 200` → the
+   job fails with "the generated template was refused before it ran …"; raw.txt keeps the template; the lab got no
+   request from it.
+8. Run group: Vulnerability scanning on the url → the notice says 1 job queued and nuclei AI template left out; only
+   nuclei runs (cancel it if you don't want the 40-minute scan).
+9. The e2e, in a terminal with the key set as in 2: `$env:REDWHALE_E2E_AI = "1"`, then
+   `pnpm exec vitest run server/test/nuclei-ai.e2e.test.ts`. It prints the template, the vulnerabilities and every
+   address the container reached; it passes only if those are loopback, PD's API and the lab.
+
 ## Next action
 
-Step 4:
-- Opt-in e2e against the lab (`REDWHALE_E2E_AI=1`, needs `REDWHALE_PDCP_API_KEY`): run nuclei-ai through the
-  orchestrator with a fixed prompt, assert a finding, and that the container reached only api.projectdiscovery.io:443
-  and the lab (no public DNS).
-- Docs: architecture §6 (POST /jobs `prompt`, `leftOut`, ToolInfo `takesPrompt`/`unavailable`), §11 (secrets,
-  `{prompt}`, nuclei-ai's two phases and check), §13; `tools/vuln/README.md`; handoff row (`docs/handoff.md`).
-- Manual checklist in this file (menu, dialog, run, missing key).
+Phase done once the checklist (and the live e2e, item 9) pass. Then the user checks and merges `phase-nuclei-ai`; the
+`vuln` image must be rebuilt after the merge (`pnpm tools:build vuln`).

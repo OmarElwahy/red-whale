@@ -55,6 +55,7 @@ are kept on GitHub. 6D starts from `main`.
 | 6C-5 | `urls` group (URL discovery): gau (passive, domain/subdomain: Wayback, Common Crawl, OTX, one run per provider so each URL's source is known, target host only, `serves`, ≤ 5,000, a failed provider → partial) and katana (active, url: same host only, depth 2, links + JavaScript, GET only, no redirects, no `-kf`, `has_url` from the page it was found on); one static-extension list; lab crawl site; no contract change | ✅ done (on main) |
 | 6C-6 | `vuln` group (vulnerability scanning): nuclei (active, url) with pinned templates v10.5.1 baked in, HTTP only, tags cve/misconfig/exposure/tech/takeover minus intrusive/dos/fuzz/bruteforce/default-login/osint/ssrf/oast/proxy (~6,500 templates, ~11,000 requests at 5/s, `-mt 55m` in a 3600 s job), `-ni -dr -duc`, no outside contact; `tech` → technology, the rest → vulnerability (CVE or template ID) under the matched URL; extracted values masked; lab fake `/.git/config` + `/.env`; no contract change; **every tool image must be rebuilt** (shared lib changed) | ✅ done (on main) |
 | 6C-7 | wafw00f in `http` (active, url; pip `--require-hashes` venv; 2–7 GETs with attack-looking test strings, no redirects; named WAF → technology, generic → `generic-waf`, none → success) and new group `tls` with testssl.sh 3.2.5 (active, https url or tcp port; `-p -s -S -U`, `--ip one`, `--nodns min`, no `--phone-out`/curl; ip → port → certificate, port serves url, every LOW+ result → vulnerability; no TLS/closed/unresolvable → failed with the reason); lab fake WAF on `/waf/`; no contract change; **rebuild `http` and `tls`** | ✅ done (on main) |
+| nuclei-ai | `nuclei-ai` in `vuln` (intrusive, url): the analyst's prompt (Run dialog, 5–1000 chars) → ProjectDiscovery's cloud generates a template (prompt only, never the target; through run.py's allowlisted CONNECT proxy, no public DNS) → strict check (HTTP only, only `{{BaseURL}}`/`{{RootURL}}`) → scan without the key (`-pt http -ni -dr -etags dos -rl 5`, 12 min); findings like nuclei's + `ai: true`, prompt, template. Generic tool.json `secrets` (server env `REDWHALE_<NAME>`, only into that container; unset → tool disabled with the reason), `{prompt}` placeholder, `POST /jobs` `prompt`, group runs leave prompt tools out (`leftOut`). No schema or contract change; **rebuild `vuln`** | ⏳ on `phase-nuclei-ai`, not merged (manual checklist in its progress file) |
 | graphfix | Tree mode: a dropped node stays where it was dropped through tool runs / expand / collapse (its subtree laid out under it; Re-layout clears drops); grabbing a node while another glides now carries the grabbed node's subtree. Force never had the snap-back. No API or schema change | ✅ done (on main) |
 
 ## How I work with Claude Code
@@ -79,6 +80,11 @@ are kept on GitHub. 6D starts from `main`.
    **6F** reports.
 
 ## Key decisions (short; full list in architecture.md §13)
+
+- **nuclei-ai (2026-12-03/04):** separate intrusive tool; two phases (generate with the key, check, scan without it);
+  the check refuses anything but HTTP requests to the target URL; `intrusive` templates not excluded (the analyst asked
+  for this check; the dialog says the template is not reviewed). Keys only through tool.json `secrets` (whitelisted
+  names, server env, one container). Opt-in e2e `REDWHALE_E2E_AI=1` with the key checks every address reached.
 
 - **Graph (5B–5D):** filter counts are workspace totals; search shows matches plus their ancestor path; Tree = ELK
   layered (keeps sibling order, positions never saved). Group = 2+ siblings with the same parent, relation and type,
@@ -147,6 +153,9 @@ are kept on GitHub. 6D starts from `main`.
   a progress doc. Decided: leave it (no hosts or captures attached); no history rewrite.
 
 ## Open items
+
+- **nuclei-ai:** the ProjectDiscovery key used in development was exposed in a chat: replace it (PD account →
+  API key) before relying on it. AI templates are not stored for reuse (out of scope); 6D chaining never runs it.
 
 - **Real-target steps** of the merged phases' checklists (Claude Code ran everything else on 2026-11-28): TW-1 7–14
   (takeover check on one of my subdomains), 6C-5 13–15 (gau on my domain), 6C-6 11 (nuclei), 6C-7 15 (wafw00f +

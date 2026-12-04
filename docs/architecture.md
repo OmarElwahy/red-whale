@@ -196,9 +196,9 @@ edge's full set of `edge_observations` in the same order (`recomputeEdges`, `der
 | `POST /scope/check` | Same body/answer, **logged** as `check`: the UI's "test a target" box, on submit only |
 | `GET /scope/log?source=&page=&pageSize=` | Decision log, newest first; `source` defaults to `run` (`run,check` adds the test box) |
 | `GET /scope/settings`, `PATCH /scope/settings` | `{ passiveOnly, autoTakeoverChecks }`; a PATCH takes either or both (400 if neither) |
-| `GET /tools` | Tool groups (label, image, `imageStatus` built/outdated/missing/unknown, tools) and tools (mode, accepted types, external services, `contacts`, timeout) |
-| `POST /jobs` | `{ tool, nodeId, confirmActive? }`: 201 `{ jobs }` queued · 403 `{ error, decision, jobs }` refused by scope (kept as `refused`) · 404 · 400 · 409 image not built · 428 `{ error, reason: "confirm-required" }` a non-passive tool without `confirmActive: true` · 503 Docker unreachable |
-| `POST /jobs/group` | `{ group, nodeId, confirmActive? }`: one job per tool of the group that takes the node's type, one `authorize()` each; 428 if any of those tools isn't passive and `confirmActive` isn't true |
+| `GET /tools` | Tool groups (label, image, `imageStatus` built/outdated/missing/unknown, tools) and tools (mode, accepted types, external services, `contacts`, timeout, `takesPrompt`, `unavailable`: why it can't run on this server, e.g. a missing `REDWHALE_<SECRET>`, or null; never a value) |
+| `POST /jobs` | `{ tool, nodeId, confirmActive?, prompt? }`: 201 `{ jobs }` queued · 403 `{ error, decision, jobs }` refused by scope (kept as `refused`) · 404 · 400 (also a bad prompt, a missing one for a tool that takes it, one for a tool that doesn't) · 409 image not built, or the tool is `unavailable` (checked first: nothing stored, nothing logged) · 428 `{ error, reason: "confirm-required" }` a non-passive tool without `confirmActive: true` · 503 Docker unreachable |
+| `POST /jobs/group` | `{ group, nodeId, confirmActive? }` (no `prompt`): one job per tool of the group that takes the node's type, one `authorize()` each; 428 if any of those tools isn't passive and `confirmActive` isn't true. Tools that take a prompt are left out and named in the 201's `leftOut: [{ tool, reason }]`; a group of only such tools is a 400 |
 | `GET /jobs?page=&pageSize=&status=&nodeId=` | Jobs, newest first (`pageSize` ≤ 200) |
 | `GET /jobs/:id` | `{ job, tails: { stdout, stderr, raw } }`: the last 4 KB of each kept output (null: none) |
 | `GET /jobs/:id/output/:stream` | `stdout` \| `stderr` \| `raw` as `text/plain` (≤ 5 MB, as kept) |
@@ -656,10 +656,13 @@ run.py, fixtures/, test_*.py}`. `group.json`: `name`, `label`, `image` (reposito
 `name` (= folder = the contract's `tool`), `group`, `label`, `description`, `mode` (`passive` | `active` | `intrusive`;
 scope checks `passive` as passive, the others as active), `accepts` (targetable node types), `argv` (an array; the
 target is the item `{target}`, exactly once, whole; optionally `{targetType}`, at most once, whole: the target node's
-type, for scripts that name the target as a parent: the server knows it, a script must never guess it), `timeoutSec`,
+type, for scripts that name the target as a parent: the server knows it, a script must never guess it; optionally
+`{prompt}`, at most once, whole, only for active/intrusive tools: the analyst's prompt from `POST /jobs`), `timeoutSec`,
 `external` (services it contacts), `contacts` (what a run touches, in plain words, e.g. "sends HTTP(S) requests to
 {target} on ports 80 and 443"; **required for active and intrusive tools**, its only placeholder `{target}`; display
-text for the confirmation, never part of a command), `outputDir` (`/out`). Every inconsistency (name ≠ folder, unlisted or missing tool, bad field) is reported at once; the server then
+text for the confirmation, never part of a command), `secrets` (optional: names from a fixed whitelist, today
+`PDCP_API_KEY`; the value comes from the server's env `REDWHALE_<NAME>` and goes only into that tool's container env
+as `<NAME>=value`; unset → the tool is `unavailable` with the reason), `outputDir` (`/out`). Every inconsistency (name ≠ folder, unlisted or missing tool, bad field) is reported at once; the server then
 runs with the runner off (the graph still works) and `pnpm tools:check` prints the same list.
 
 **Images:** one per group, built by `pnpm tools:build [group]` through dockerode (classic builder) from exactly the
@@ -785,6 +788,25 @@ under the url/port; no TLS / closed / unresolvable → `failed` with that reason
 the target's type call `main(..., needs_target_type=True)` and get `--target-type` (`{targetType}`), and their
 command builder is called as `command(target, target_type)` (6C-4; others keep `command(target)`); `tech_value(name,
 version)` spells technologies one way (lowercase, spaces → `-`, `name/version`).
+
+**nuclei-ai** (phase nuclei-ai, `tools/vuln/nuclei-ai/`, **intrusive**, a `url`, `secrets: [PDCP_API_KEY]`,
+`external`: ProjectDiscovery cloud). The analyst types a prompt in the Run dialog (5–1000 characters, one line, not
+starting with `-`; `promptProblem` in `shared/`); it is kept in the job's argv. Two phases in one container, same
+pinned nuclei as `nuclei`:
+- **A, generate:** `nuclei -ai <prompt>` with the key and no target. The prompt goes to `api.projectdiscovery.io`,
+  which keeps it with the template; the target never does. Through run.py's own CONNECT proxy on 127.0.0.1
+  (`HTTPS_PROXY`), which lets only `api.projectdiscovery.io:443` through (resolved by Docker's DNS): without it
+  nuclei asked Cloudflare's public DNS. Anything else is refused and fails the job.
+- **Check** (`check_template`, text-based, strict): top-level keys `id`/`info`/`http`/`variables` only; every path
+  starts with `{{BaseURL}}`/`{{RootURL}}`; no `://`, `@Host`, fixed port, other Host header, interactsh/OAST,
+  redirects, YAML anchors/aliases/tags/flow collections (so no code/javascript/headless/dns/network/flow sections). A refused template
+  never runs: the job fails and raw.txt keeps it.
+- **B, scan:** the checked bytes with no key in the env: `-pt http -etags dos -ni -dr -duc -rl 5 -c 5 -mt 12m`, own
+  resolvers. Findings like nuclei's (same parser), plus `data.ai: true`, `prompt`, `ai_template`, `ai_template_id`.
+- raw.txt: the prompt, the template (its PD ID and length, so output can't forge a section), nuclei's JSON lines. The
+  key is never in argv, jobs rows, raw output or logs.
+- "Run group" leaves it out (no prompt) and says so; the e2e (`REDWHALE_E2E_AI=1`) also checks every address the
+  container reached.
 
 **takeover-check** (TW-1, `tools/dns/takeover-check/`, the first half of "Takeover watch"). Passive, accepts
 `subdomain`, `external`: system DNS resolver, RDAP servers (IANA bootstrap), WHOIS servers (fallback). It never
@@ -1097,3 +1119,9 @@ delete is one transaction with a record.
 | 2026-11-28 | **The lab's address is disposable for the mock wipe** (user, after the 6C-4 manual check: `pnpm mock` refused a workspace that only held lab port scans, though 6C-2/3/4's checklists promised it wouldn't). `isDisposableTarget` also accepts the lab's own address on the tools network (`labIp(toolsNetwork())`, 172.29.250.10 by default, following `REDWHALE_NET_SUBNET`) as an IP, a port on it or a URL on it: that address only ever reaches the lab container. Any other IP still needs `--force` |
 | 2026-11-28 | **Mid-glide grab (bugfix, `phase-graphfix`)**: grabbing a node while another (or the same) node glided moved only the pressed node in Tree mode. Momentum and the subtree drag both listen to `grab`; the subtree drag was bound first, so ending the old glide (its rest callback ends the subtree drag) tore down the drag just set up. `graph/drags.ts` now binds momentum first, then the subtree drag. Reported alongside: a Force drag snapping back after a scan did not reproduce (plain node, group member, Tree round trip); in Tree it is the documented re-run (2026-10-31), unchanged |
 | 2026-11-28 | **Tree drops are kept** (user, bugfix `phase-graphfix`). Supersedes the 2026-10-31 "any re-run (live update, expand, Re-layout) snaps manual tree drags back": a node dropped in Tree mode stays exactly where it was dropped through re-runs, with its subtree as the tree lays it out now shifted under it (nested drops placed ancestors first; dragging a parent carries the drops below it). Leaving for Force keeps each drop as its shift off the clean tree, re-applied when Tree comes back. The node nearest the view's middle that keeps a live update's view steady is never one a drop places. Re-layout forgets all drops. Still never saved (no API or schema change): a reload starts from the clean tree |
+| 2026-12-03 | **nuclei-ai** (user): a separate tool in `vuln`, **intrusive**, a `url`, same image and nuclei v3.11.1 (has `-ai`). ProjectDiscovery's cloud gets the prompt (never the target) and keeps it with the generated template; `contacts` says the template is not reviewed. Not in scope: changing nuclei, 6D chaining, storing AI templates for reuse |
+| 2026-12-03 | **Two phases** (user): generate with the key and no target; check the template (HTTP only, requests only to `{{BaseURL}}`/`{{RootURL}}`, no `@Host`/fixed port/literal URL, no code/javascript/headless); scan in a process whose env has no key, `-pt http -ni -etags dos -dr -rl 5 -duc`, own resolvers, `intrusive` not excluded (the analyst asked for this check). A refused template fails the run and stays in raw.txt |
+| 2026-12-03 | **`secrets` in tool.json** (user): whitelisted names (`PDCP_API_KEY`), values from the server's env `REDWHALE_<NAME>`, only into that tool's container env; never in argv, jobs rows, raw output, logs or the repo. Unset → the tool is `unavailable` (GET /tools; 409 before anything is stored). Later keyed tools (chaos, github-subdomains, subfinder) reuse it |
+| 2026-12-03 | **`{prompt}`** (user): an argv placeholder, at most once, whole, active/intrusive tools only; `POST /jobs` `prompt` (5–1000 characters, one line, no control characters, not starting with `-`), only for tools that take one; stored in `jobs.argv` (no schema change), `{target}` filled in at start. Group runs leave prompt tools out and name them (`leftOut`) |
+| 2026-12-04 | **nuclei-ai's API proxy**: the probe showed phase A resolving `api.projectdiscovery.io` through Cloudflare's public DNS despite `-r`. run.py runs a CONNECT proxy on 127.0.0.1 (`HTTPS_PROXY`, which nuclei's `-ai` request honours; `-proxy`/`ALL_PROXY` don't apply) that allows only `api.projectdiscovery.io:443`, resolved by Docker's DNS; anything else is refused and fails the job. The templates dir goes to /tmp through `.templates-config.json` (it overrides `NUCLEI_TEMPLATES_DIR`) |
+| 2026-12-04 | **nuclei-ai findings** (user): nuclei's parser; the template ID is the value (a CVE wins), duplicates across runs accepted; `data` adds `ai: true`, `prompt`, `ai_template` (≤ 16 KB), `ai_template_id`. e2e opt-in (`REDWHALE_E2E_AI=1` + the key): the container reached only loopback, PD's API and the lab on 443 |
