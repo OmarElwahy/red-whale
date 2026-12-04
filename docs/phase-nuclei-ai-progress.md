@@ -13,7 +13,7 @@ reuse.
 | # | Step | Status |
 |---|---|---|
 | 1 | Plan + probe of `-ai` in the vuln image | done |
-| 2 | Tool definition, generic `secrets`, two-phase run.py, template check, refusal without a key; tests with a replayed fixture | next |
+| 2 | Tool definition, generic `secrets`, two-phase run.py, template check, refusal without a key; tests with a replayed fixture | done |
 | 3 | API (`prompt` on POST /jobs, prompt tools out of group runs, "unavailable" reason) + Run dialog prompt field and confirmation text | |
 | 4 | Opt-in e2e against the lab (`REDWHALE_E2E_AI=1`, needs the key); docs (architecture §11/§13, tools/vuln/README.md, handoff row); manual checklist | |
 
@@ -76,13 +76,80 @@ Live probe against the lab (2026-12-04, the user's key, a throwaway script outsi
 - Remote addresses seen in the container: phase A `api.projectdiscovery.io:443` **and UDP 1.1.1.1:53 and
   1.0.0.1:53**; phase B the lab only (172.29.250.10:443).
 
-**Open finding: phase A asks Cloudflare's public DNS for `api.projectdiscovery.io`, despite `-r`.** Only PD's API
-name is looked up there (phase A has no target), but it is a second outside service. Phase B honours `-r` (only
-the lab was contacted), so the existing nuclei tool is not affected. Step 2 tries to make phase A use Docker's DNS;
-if nuclei can't be made to, Cloudflare DNS is listed in `external` and the confirmation text.
+**Phase A asked Cloudflare's public DNS for `api.projectdiscovery.io`, despite `-r`** (fixed in step 2). Only PD's
+API name was looked up there (phase A has no target). Phase B honours `-r` (only the lab was contacted), so the
+existing nuclei tool is not affected.
+
+## Step 2 (2026-12-04)
+
+**Phase A's DNS.** nuclei's `-ai` request honours `HTTPS_PROXY` (probed offline: it sends `CONNECT
+api.projectdiscovery.io:443` and resolves nothing itself; `ALL_PROXY` and `-proxy` don't apply to it). run.py runs
+a CONNECT proxy on 127.0.0.1 for phase A (`ApiProxy`). It lets through only `api.projectdiscovery.io:443`, connects
+with the container's resolver, and refuses anything else (each refusal is a job error). TLS is end to end. Checked
+in the image with a fake key and no network: nuclei's error is the proxy's "Bad Gateway", not a DNS failure of its
+own. The step 4 e2e checks it live (only PD's API and the lab reached, no public DNS).
+
+**Server** (`server/src/runner/`):
+- `defs.ts`: `{prompt}` (at most once, a whole item, not the program, not for passive tools). `secrets`: names from
+  `ALLOWED_SECRETS` (today `PDCP_API_KEY`), unique; the value comes from the server's `REDWHALE_<NAME>`.
+  `takesPrompt(def)`.
+- `spec.ts`: `buildArgv(def, target, prompt)` (required for a prompt tool, refused for others); `safePrompt`.
+  `secretEnv(def, lookup)` gives `NAME=value` entries for the container's Env only, and throws `MissingSecret` naming
+  the server variable, never a value (also for a value with a line break or NUL).
+- `shared/src/tools.ts`: `promptProblem` and the 5–1000 limits (code points, after trimming; one line; no C0, DEL, C1
+  or U+2028/2029; no leading "-"), for the API and the UI in step 3.
+- `orchestrator.ts`: `enqueue(..., { prompt })` checks the prompt before the confirmation and before `authorize()`
+  (no job, no scope log for a bad one: code `bad-prompt`, HTTP 400). A prompt tool's job row gets `argv` at enqueue:
+  the template with the prompt in place and `{target}` still a placeholder. At start, `queuedPrompt` reads the
+  prompt back. If the tool's argv changed since, the job fails ("queue it again"). The secrets are read at each
+  start (`secrets` option, default `process.env`). If one is missing, the job fails at start with the variable's name
+  and no container is made. `enqueueGroup` leaves prompt tools out (`prompt-tools-only` if nothing else is left);
+  step 3 makes the API and the UI say so.
+- No DB schema change (`jobs.argv` was already JSON).
+
+**Tool** (`tools/vuln/nuclei-ai/`, in group vuln after nuclei; same image):
+- `tool.json`: intrusive, accepts url, `--prompt {prompt}`, `secrets: ["PDCP_API_KEY"]`, timeoutSec 900. `external`
+  is PD's cloud (gets the prompt, never the target, and keeps it). `contacts` says the template is not reviewed.
+- `run.py`, `fetch`:
+  - Pops `PDCP_API_KEY` from its env at import.
+  - Phase A: `nuclei -ai <prompt> -duc -nc -r <ours>` with the key and `HTTPS_PROXY` in its env, at most 120 s.
+  - It needs exactly one `pdcp/*.yaml`, at most 64 KiB.
+  - `check_template` runs before any request reaches the target.
+  - Phase B scans the checked bytes from a file of its own: `-u … -t … -pt http -etags dos -ni -dr -duc -rl 5 -c 5
+    -retries 1 -timeout 10 -mt 12m -jsonl -or -ot -nc -r <ours>`. Its env has no key, no proxy and a fresh HOME.
+  - Both phases use a nuclei config folder in /tmp: its `.templates-config.json` points the templates dir to /tmp, and
+    its `.nuclei-ignore` (`tags: []`, `files: []`; nuclei needs valid YAML) ignores nothing.
+  - The key is scrubbed from everything logged.
+- `check_template` (strict, text-based; refuses what it can't vouch for):
+  - Plain top-level keys, and only `id`, `info`, `http`, `variables`.
+  - Outside `info`, none of these: `://`, `@Host`, a fixed port after `{{BaseURL}}/{{RootURL}}/{{Hostname}}/{{Host}}`,
+    a `Host:` other than `{{Hostname}}`, interactsh/OAST, `redirects: true`/`host-redirects: true`, YAML anchors,
+    aliases, tags or flow collections.
+  - `path:` must be a block list whose items start with `{{BaseURL}}`/`{{RootURL}}`.
+  - There must be an `http:` section.
+  - `dos` tags are left to `-etags dos` (nuclei then loads nothing; nuclei's check_log reports it).
+- raw.txt sections (`RAW_MARK`): the prompt; `template <PD id> <length>` and the template; nuclei's JSON lines. The
+  length means a template can't end its section early and pass off forged output.
+- `parse`: re-checks the template (a refused one: an error, no findings), then nuclei's own parser. Vulnerabilities
+  and technologies get `ai: true`, `prompt`, `ai_template` (at most 16 KiB; raw.txt has all of it) and
+  `ai_template_id`. The url nodes say `source: nuclei-ai`.
+- Fixture: the step 1 lab capture, anonymized (`fixtures/NOTE.md`). `pnpm tools:check nuclei-ai` passes: 2
+  findings (the `/.env` url; `laravel-env-file-exposure`, high, extracted value masked).
+- Tests: `test_nuclei_ai.py`, 19 tests covering the check (23 refused cases), raw round trip and forgery, parse,
+  prompt, both phases with a fake nuclei (key and proxy only in phase A), no key, and the proxy (refusals, a
+  tunnel). Server: runner-spec (prompt, secrets) and orchestrator (prompt flow, missing key, group runs).
+- The vuln image was rebuilt (`pnpm tools:build vuln`). In the image: the replay gives 2 findings; without the key
+  the result is `failed` with the reason. Phase B's exact command and config load the template.
+- Removed `tools/subdomain/amass` and `sublist3r`: ignored, empty leftovers (only `__pycache__`) of the
+  phase-subtools checkout, which broke runner-docker's "inconsistent definitions" test (its temp copy hit EEXIST).
 
 ## Next action
 
-Step 2: `tools/vuln/nuclei-ai/` (tool.json with `{prompt}` and `secrets`, run.py two-phase with the template check,
-fixtures from the lab probe), the `secrets` and `{prompt}` support in `server/src/runner/defs.ts` and `spec.ts`;
-first, find a way to keep phase A's DNS on Docker's resolver.
+Step 3:
+- `jobCreateSchema` gets an optional `prompt` (`promptProblem`); `POST /api/jobs` passes it on.
+- `ToolInfo` gets `takesPrompt` and `unavailable` (e.g. "REDWHALE_PDCP_API_KEY is not set on the server").
+- Preflight answers 409 with that reason.
+- `POST /api/jobs/group` names the prompt tools it left out.
+- Run dialog (`web/src/jobs/ActiveRunDialog.tsx`): a prompt field for prompt tools, the warning (PD's cloud keeps the
+  prompt; the template is not reviewed), and the tool disabled with its reason.
+- Jobs list: a queued prompt job's argv still has `{target}`.

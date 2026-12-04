@@ -166,7 +166,7 @@ export function jobRoutes({ app, db }: RouteContext, runner: RunnerContext | nul
       const answer: JobConfirmRequiredResponse = { error: result.error, reason: CONFIRM_REQUIRED };
       return reply.code(428).send(answer);
     }
-    const status = result.code === 'wrong-type' ? 400 : 404;
+    const status = result.code === 'wrong-type' || result.code === 'bad-prompt' || result.code === 'prompt-tools-only' ? 400 : 404;
     throw new HttpError(status, result.error);
   }
 

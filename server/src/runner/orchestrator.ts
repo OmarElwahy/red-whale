@@ -2,16 +2,16 @@
 // `maxConcurrent` run at once. Every container start is preceded by a fresh authorize(): the decision taken when
 // the job was queued is never reused. What happens after a container exits (fetch /out, ingest) is the `finish`
 // hook (job.ts); this file owns the lifecycle: queue → re-check → create → start → wait/timeout/cancel → clean up.
-import { compileScope, scopeModeFor, type JobTrigger } from '@redwhale/shared';
+import { compileScope, promptProblem, scopeModeFor, type JobTrigger } from '@redwhale/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { jobs, nodes, runnerState } from '../db/schema';
 import { authorize } from '../scope/authorize';
 import { currentScope } from '../scope/store';
-import type { GroupDef, ToolDef } from './defs';
+import { PROMPT_PLACEHOLDER, takesPrompt, type GroupDef, type ToolDef } from './defs';
 import { toolsNetwork } from './network';
 import type { ContainerRuntime, ContainerSpec, NetworkSpec, RuntimePing } from './runtime';
-import { LABEL_JOB, LABEL_WORKSPACE, containerSpec } from './spec';
+import { LABEL_JOB, LABEL_WORKSPACE, containerSpec, processEnvSecrets, secretEnv, type SecretLookup } from './spec';
 
 export type JobRow = typeof jobs.$inferSelect;
 
@@ -65,6 +65,8 @@ export interface OrchestratorOptions {
   /** The hard kill, per tool. Tests shorten it. */
   timeoutMs?: (def: ToolDef) => number;
   now?: () => Date;
+  /** Where a tool's secrets come from (default: the server's env, REDWHALE_<NAME>). Read at each container start. */
+  secrets?: SecretLookup;
 }
 
 export interface EnqueueOptions {
@@ -72,10 +74,16 @@ export interface EnqueueOptions {
   confirmActive?: boolean | undefined;
   /** Who queued it (default `manual`); `auto` is the takeover watch's scheduler. */
   trigger?: JobTrigger | undefined;
+  /** The analyst's prompt: required by a tool with {prompt} in its argv, refused by any other. */
+  prompt?: string | undefined;
 }
 
 export type EnqueueError =
-  | { ok: false; code: 'unknown-tool' | 'unknown-group' | 'unknown-node' | 'wrong-type' | 'confirm-required'; error: string }
+  | {
+      ok: false;
+      code: 'unknown-tool' | 'unknown-group' | 'unknown-node' | 'wrong-type' | 'confirm-required' | 'bad-prompt' | 'prompt-tools-only';
+      error: string;
+    }
   | { ok: false; code: 'refused'; error: string; jobs: JobRow[] };
 
 export type EnqueueResult = { ok: true; jobs: JobRow[] } | EnqueueError;
@@ -90,6 +98,20 @@ interface Active {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/**
+ * The prompt a queued job was given (for a tool with {prompt}), read back from the argv template stored at enqueue.
+ * Throws if the tool's argv changed since (the item is no longer where it was): the job fails rather than guessing.
+ */
+export function queuedPrompt(def: ToolDef, job: Pick<JobRow, 'argv'>): string | undefined {
+  if (!takesPrompt(def)) return undefined;
+  const stored = job.argv;
+  const at = def.argv.indexOf(PROMPT_PLACEHOLDER);
+  const same = stored?.length === def.argv.length && def.argv.every((a, i) => a === PROMPT_PLACEHOLDER || a === stored[i]);
+  const prompt = same ? stored[at] : undefined;
+  if (prompt === undefined) throw new Error(`${def.name}'s definition changed since the job was queued: queue it again`);
+  return prompt;
+}
+
 export class Orchestrator {
   readonly db: Db;
   readonly runtime: ContainerRuntime;
@@ -102,6 +124,7 @@ export class Orchestrator {
   private readonly onRunnerChange: (ping: RuntimePing) => void;
   private readonly timeoutMs: (def: ToolDef) => number;
   private readonly now: () => Date;
+  private readonly secrets: SecretLookup;
   private readonly active = new Map<number, Active>();
   private lastPing: RuntimePing | null = null;
   private monitor: ReturnType<typeof setInterval> | null = null;
@@ -118,6 +141,7 @@ export class Orchestrator {
     this.onRunnerChange = options.onRunnerChange ?? (() => undefined);
     this.timeoutMs = options.timeoutMs ?? ((def) => def.timeoutSec * 1000);
     this.now = options.now ?? (() => new Date());
+    this.secrets = options.secrets ?? processEnvSecrets;
     const state = this.db.select().from(runnerState).where(eq(runnerState.id, 1)).get();
     if (!state) throw new Error('runner_state row is missing (migration 0004_jobs)');
     this.workspaceId = state.workspaceId;
@@ -166,8 +190,13 @@ export class Orchestrator {
   enqueueGroup(groupName: string, nodeId: string, options: EnqueueOptions = {}): EnqueueResult {
     const group = this.catalog.group(groupName);
     if (!group) return { ok: false, code: 'unknown-group', error: `unknown tool group '${groupName}'` };
-    const defs = group.tools.flatMap((name) => this.catalog.tool(name) ?? []);
-    return this.enqueueTools(defs, nodeId, options);
+    // A group run has no prompt to give: tools that take one are left out (and named, when nothing else is left).
+    const all = group.tools.flatMap((name) => this.catalog.tool(name) ?? []);
+    const defs = all.filter((d) => !takesPrompt(d));
+    if (defs.length === 0) {
+      return { ok: false, code: 'prompt-tools-only', error: `every tool in ${groupName} needs a prompt: run them one at a time` };
+    }
+    return this.enqueueTools(defs, nodeId, { ...options, prompt: undefined });
   }
 
   private enqueueTools(defs: readonly ToolDef[], nodeId: string, options: EnqueueOptions): EnqueueResult {
@@ -178,6 +207,22 @@ export class Orchestrator {
       const names = defs.map((d) => d.name).join(', ');
       return { ok: false, code: 'wrong-type', error: `${names} can't be run against a ${node.type}` };
     }
+    // The prompt, like the confirmation, is checked before anything is stored or logged.
+    const prompted = fitting.filter(takesPrompt);
+    if (options.prompt !== undefined && prompted.length < fitting.length) {
+      const names = fitting.filter((d) => !takesPrompt(d)).map((d) => d.name).join(', ');
+      return { ok: false, code: 'bad-prompt', error: `${names} does not take a prompt` };
+    }
+    let prompt: string | undefined;
+    if (prompted.length > 0) {
+      if (options.prompt === undefined) {
+        return { ok: false, code: 'bad-prompt', error: `${prompted.map((d) => d.name).join(', ')} needs a prompt` };
+      }
+      const problem = promptProblem(options.prompt);
+      if (problem !== null) return { ok: false, code: 'bad-prompt', error: problem };
+      prompt = options.prompt.trim();
+    }
+
     // An active (or intrusive) run contacts the target: the analyst must have confirmed it. Checked before
     // authorize(), like the image and Docker checks: no job row and no scope decision for an unconfirmed run.
     // Only the tools that would run count (a group's tools that don't take this node's type don't).
@@ -207,6 +252,11 @@ export class Orchestrator {
           trigger: options.trigger ?? 'manual',
           queuedScopeLogId: decision.ok ? decision.target.logId : decision.logId,
           timeoutSec: def.timeoutSec,
+          // A prompt tool's job keeps its prompt from the start, in the argv template ({target} is filled in when it
+          // starts, after the scope is checked again); startJob reads it back. Other jobs get argv when they start.
+          ...(prompt !== undefined && takesPrompt(def)
+            ? { argv: def.argv.map((a) => (a === PROMPT_PLACEHOLDER ? prompt : a)) }
+            : {}),
           createdAt: this.now().toISOString(),
           ...(decision.ok ? {} : { error: `out of scope: ${decision.reason}`, finishedAt: this.now().toISOString() }),
         })
@@ -326,7 +376,15 @@ export class Orchestrator {
     let spec: ContainerSpec;
     const image = this.catalog.imageRef(def.group);
     try {
-      spec = containerSpec({ def, target: decision.target, image, jobId: String(job.id), workspaceId: this.workspaceId });
+      spec = containerSpec({
+        def,
+        target: decision.target,
+        image,
+        jobId: String(job.id),
+        workspaceId: this.workspaceId,
+        prompt: queuedPrompt(def, job),
+        secretEnv: secretEnv(def, this.secrets),
+      });
     } catch (e) {
       this.update(job.id, { status: 'failed', scopeLogId: decision.target.logId, error: message(e), finishedAt: now() });
       return;

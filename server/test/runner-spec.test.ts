@@ -1,7 +1,7 @@
 // Container spec, hardening and argv building (docs/architecture.md §11): pure, no Docker.
 import { describe, expect, test } from 'vitest';
 import { toolDefSchema, type ToolDef } from '../src/runner/defs';
-import { ArgumentInjection, DEFAULT_LIMITS, buildArgv, containerSpec, safeArgValue } from '../src/runner/spec';
+import { ArgumentInjection, DEFAULT_LIMITS, MissingSecret, buildArgv, containerSpec, safeArgValue, safePrompt, secretEnv } from '../src/runner/spec';
 import { ScopeViolation, authorize, type ScopedTarget } from '../src/scope/authorize';
 import { addRule } from '../src/scope/store';
 import { toolsNetwork } from '../src/runner/network';
@@ -190,5 +190,83 @@ describe('fake runtime', () => {
     const waited = rt.wait(id);
     await rt.kill(id);
     expect(await waited).toEqual({ exitCode: 137 });
+  });
+});
+
+describe('prompts and secrets (nuclei-ai)', () => {
+  const AI: ToolDef = toolDefSchema.parse({
+    ...DEF,
+    name: 'ai-tool',
+    mode: 'intrusive',
+    contacts: 'runs a generated template against {target}',
+    argv: ['python3', 'run.py', '--target', '{target}', '--prompt', '{prompt}', '--out', '/out'],
+    secrets: ['PDCP_API_KEY'],
+  });
+
+  test.each([
+    [{ argv: ['p', '{target}', '{prompt}', '{prompt}'] }, 'at most once'],
+    [{ argv: ['p', '{target}', '--prompt={prompt}'] }, 'whole argv items'],
+    [{ argv: ['{prompt}', '{target}'] }, 'program'],
+    [{ mode: 'passive', contacts: undefined }, 'only for active or intrusive tools'],
+    [{ secrets: ['HOME'] }, 'secrets'],
+    [{ secrets: ['PDCP_API_KEY', 'PDCP_API_KEY'] }, 'twice'],
+    [{ secrets: [] }, 'secrets'],
+  ])('%j is refused (%s)', (patch, hint) => {
+    const result = toolDefSchema.safeParse({ ...AI, ...patch });
+    expect(result.success).toBe(false);
+    expect(JSON.stringify(result.error?.issues)).toContain(hint);
+  });
+
+  test('the prompt is one whole, trimmed argv item; required by a prompt tool, refused by others', () => {
+    const argv = buildArgv(AI, scopedTarget(), '  find exposed .env files; rm -rf / "quoted" $HOME  ');
+    expect(argv).toEqual(['python3', 'run.py', '--target', 'example.com', '--prompt', 'find exposed .env files; rm -rf / "quoted" $HOME', '--out', '/out']);
+    expect(() => buildArgv(AI, scopedTarget())).toThrow(/needs a prompt/);
+    expect(() => buildArgv(DEF, scopedTarget(), 'a prompt')).toThrow(/does not take a prompt/);
+  });
+
+  test.each([
+    ['abc', 'at least 5'],
+    ['    ab    ', 'at least 5'],
+    ['x'.repeat(1001), 'at most 1000'],
+    ['two\nlines', 'one line'],
+    ['tab\there', 'one line'],
+    ['nul\u0000x', 'one line'],
+    ['c1 \u0085 next line', 'one line'],
+    ['sep \u2028 line', 'one line'],
+    ['-ai other', 'can not start with "-"'],
+  ])('prompt %j is refused (%s)', (prompt, hint) => {
+    expect(() => safePrompt(prompt)).toThrow(ArgumentInjection);
+    expect(() => safePrompt(prompt)).toThrow(hint);
+  });
+
+  test('1000 characters are allowed, counted as characters (not UTF-16 units)', () => {
+    expect(safePrompt('é'.repeat(1000))).toHaveLength(1000);
+    expect(safePrompt('🐋'.repeat(1000))).toHaveLength(2000);
+  });
+
+  test('secrets come from REDWHALE_<NAME> and go only into the container env', () => {
+    const env = secretEnv(AI, (name) => (name === 'REDWHALE_PDCP_API_KEY' ? ' secret-value ' : undefined));
+    expect(env).toEqual(['PDCP_API_KEY=secret-value']);
+    const s = containerSpec({
+      def: AI,
+      target: scopedTarget(),
+      image: 'redwhale-tools/vuln:abc',
+      jobId: 'job-1',
+      workspaceId: 'ws-1',
+      prompt: 'find exposed .env files',
+      secretEnv: env,
+    });
+    expect(s.body.Env).toContain('PDCP_API_KEY=secret-value');
+    expect(JSON.stringify([s.body.Entrypoint, s.body.Cmd, s.body.Labels, s.name, s.volume])).not.toContain('secret-value');
+    // Without secrets (any other tool), nothing extra.
+    expect(spec().body.Env.some((e) => e.startsWith('PDCP_API_KEY'))).toBe(false);
+  });
+
+  test('a missing or multi-line secret names the server variable, never a value', () => {
+    expect(() => secretEnv(AI, () => undefined)).toThrow(new MissingSecret('REDWHALE_PDCP_API_KEY is not set on the server: ai-tool needs it'));
+    expect(() => secretEnv(AI, () => '   ')).toThrow(/is not set/);
+    expect(() => secretEnv(AI, () => 'abc\ndef')).toThrow(/line break/);
+    expect(() => secretEnv(AI, () => 'abc\ndef')).not.toThrow(/abc/);
+    expect(secretEnv(DEF, () => 'unused')).toEqual([]);
   });
 });

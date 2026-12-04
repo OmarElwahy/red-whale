@@ -11,7 +11,20 @@ export const TARGET_PLACEHOLDER = '{target}';
  * is another node ID, so a duplicate node).
  */
 export const TARGET_TYPE_PLACEHOLDER = '{targetType}';
-const PLACEHOLDERS: readonly string[] = [TARGET_PLACEHOLDER, TARGET_TYPE_PLACEHOLDER];
+/**
+ * Optional, at most once, a whole item: the analyst's prompt (nuclei-ai). A tool whose argv has it takes a prompt
+ * (POST /jobs `prompt`), and only such a tool does. The prompt is checked by safePrompt (spec.ts).
+ */
+export const PROMPT_PLACEHOLDER = '{prompt}';
+const PLACEHOLDERS: readonly string[] = [TARGET_PLACEHOLDER, TARGET_TYPE_PLACEHOLDER, PROMPT_PLACEHOLDER];
+
+/**
+ * The secrets a tool may ask for (tool.json `secrets`): an env name inside its container. The value comes from the
+ * server's env as REDWHALE_<NAME> and goes only into that tool's container env: never argv, jobs rows, logs or the
+ * repo. A name not listed here is a catalog error, so a tool.json can't pull any other server variable.
+ */
+export const ALLOWED_SECRETS = ['PDCP_API_KEY'] as const;
+export const secretEnvName = (name: string): string => `REDWHALE_${name}`;
 
 const slug = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/, 'lowercase letters, digits and "-", starting with a letter');
 
@@ -38,6 +51,8 @@ export const toolDefSchema = z
     contacts: z.string().min(1).max(300).optional(),
     /** Directory in the container the script writes raw.txt and result.json into. */
     outputDir: z.string().regex(/^\/[a-z0-9/_-]*$/),
+    /** Env names the container gets from the server's REDWHALE_<NAME> (ALLOWED_SECRETS). Unset: the tool can't run. */
+    secrets: z.array(z.enum(ALLOWED_SECRETS)).min(1).optional(),
   })
   .strict()
   .superRefine((def, ctx) => {
@@ -45,20 +60,28 @@ export const toolDefSchema = z
     if (targets !== 1) {
       ctx.addIssue({ code: 'custom', path: ['argv'], message: `must contain "${TARGET_PLACEHOLDER}" exactly once, as a whole item` });
     }
-    if (def.argv.filter((a) => a === TARGET_TYPE_PLACEHOLDER).length > 1) {
-      ctx.addIssue({ code: 'custom', path: ['argv'], message: `may contain "${TARGET_TYPE_PLACEHOLDER}" at most once, as a whole item` });
+    for (const p of [TARGET_TYPE_PLACEHOLDER, PROMPT_PLACEHOLDER]) {
+      if (def.argv.filter((a) => a === p).length > 1) {
+        ctx.addIssue({ code: 'custom', path: ['argv'], message: `may contain "${p}" at most once, as a whole item` });
+      }
     }
     def.argv.forEach((a, i) => {
       if (!PLACEHOLDERS.includes(a) && /[{}]/.test(a)) {
         ctx.addIssue({
           code: 'custom',
           path: ['argv', i],
-          message: `"${TARGET_PLACEHOLDER}" and "${TARGET_TYPE_PLACEHOLDER}" must be whole argv items; no other braces`,
+          message: `${PLACEHOLDERS.map((p) => `"${p}"`).join(', ')} must be whole argv items; no other braces`,
         });
       }
     });
     if (def.argv[0] !== undefined && PLACEHOLDERS.includes(def.argv[0])) {
-      ctx.addIssue({ code: 'custom', path: ['argv', 0], message: 'the program can not be the target or its type' });
+      ctx.addIssue({ code: 'custom', path: ['argv', 0], message: 'the program can not be a placeholder' });
+    }
+    if (def.argv.includes(PROMPT_PLACEHOLDER) && def.mode === 'passive') {
+      ctx.addIssue({ code: 'custom', path: ['argv'], message: `"${PROMPT_PLACEHOLDER}" is only for active or intrusive tools (the prompt is shown in the run confirmation)` });
+    }
+    if (def.secrets && new Set(def.secrets).size !== def.secrets.length) {
+      ctx.addIssue({ code: 'custom', path: ['secrets'], message: 'lists a name twice' });
     }
     if (def.mode !== 'passive' && def.contacts === undefined) {
       ctx.addIssue({
@@ -73,6 +96,9 @@ export const toolDefSchema = z
     }
   });
 export type ToolDef = z.infer<typeof toolDefSchema>;
+
+/** The tool takes an analyst's prompt ({prompt} in its argv). */
+export const takesPrompt = (def: ToolDef): boolean => def.argv.includes(PROMPT_PLACEHOLDER);
 
 export const groupDefSchema = z
   .object({

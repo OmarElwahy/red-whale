@@ -104,10 +104,10 @@ describe('Docker health check', () => {
 });
 
 describe('tool catalog', () => {
-  test('the repo tools load: dns (dnsx, takeover-check), http (httpx, wafw00f), ports (naabu, nmap), subdomain (four tools, in run order), tls (testssl), urls (gau, katana) and vuln (nuclei)', () => {
+  test('the repo tools load: dns (dnsx, takeover-check), http (httpx, wafw00f), ports (naabu, nmap), subdomain (four tools, in run order), tls (testssl), urls (gau, katana) and vuln (nuclei, nuclei-ai)', () => {
     const catalog = loadCatalog();
     expect(catalog.groups.map((g) => g.def.name)).toEqual(['dns', 'http', 'ports', 'subdomain', 'tls', 'urls', 'vuln']);
-    expect(catalog.tools().map((t) => t.name)).toEqual(['dnsx', 'takeover-check', 'httpx', 'wafw00f', 'naabu', 'nmap', 'subfinder', 'assetfinder', 'findomain', 'crtsh', 'testssl', 'gau', 'katana', 'nuclei']);
+    expect(catalog.tools().map((t) => t.name)).toEqual(['dnsx', 'takeover-check', 'httpx', 'wafw00f', 'naabu', 'nmap', 'subfinder', 'assetfinder', 'findomain', 'crtsh', 'testssl', 'gau', 'katana', 'nuclei', 'nuclei-ai']);
     const naabu = catalog.tool('naabu');
     expect(naabu).toMatchObject({ mode: 'active', accepts: ['ip'], external: [] });
     expect(naabu?.contacts).toBe('connects to TCP ports of {target} (top 100 ports, at most 50 connections per second; connect scan, no raw packets)');

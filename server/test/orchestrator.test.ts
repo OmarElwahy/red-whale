@@ -3,10 +3,10 @@
 import { nodeId } from '@redwhale/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { scopeLog } from '../src/db/schema';
+import { jobs, scopeLog } from '../src/db/schema';
 import { ingestDocument } from '../src/ingest/ingest';
 import { toolDefSchema, type GroupDef, type ToolDef } from '../src/runner/defs';
-import { Orchestrator, RESTART_ERROR, type OrchestratorOptions, type ToolCatalog } from '../src/runner/orchestrator';
+import { Orchestrator, RESTART_ERROR, queuedPrompt, type OrchestratorOptions, type ToolCatalog } from '../src/runner/orchestrator';
 import { toolsNetwork } from '../src/runner/network';
 import { LABEL_JOB, LABEL_WORKSPACE } from '../src/runner/spec';
 import { addRule, patchRule, setSettings } from '../src/scope/store';
@@ -358,5 +358,69 @@ describe('restarts, orphans and Docker going away', () => {
     await orch.idle();
     expect(orch.get(1)?.status).toBe('succeeded');
     expect(changes).toEqual([false, true]);
+  });
+});
+
+describe('prompt tools and secrets (nuclei-ai)', () => {
+  const AI = def('ai-tool', {
+    mode: 'intrusive',
+    argv: ['python3', 'run.py', '--target', '{target}', '--prompt', '{prompt}', '--out', '/out'],
+    secrets: ['PDCP_API_KEY'],
+  });
+  const withAi = (secrets: OrchestratorOptions['secrets'] = (n) => (n === 'REDWHALE_PDCP_API_KEY' ? 'k-123' : undefined)) => {
+    const s = setup(undefined, { catalog: catalog([def('subfinder'), AI]), secrets });
+    setSettings(s.db, { passiveOnly: false });
+    return s;
+  };
+
+  test('the prompt is kept from enqueue (argv template) to start (whole argv); the key only in the container env', async () => {
+    const { rt, orch } = withAi();
+    const result = orch.enqueue('ai-tool', DOMAIN, { confirmActive: true, prompt: '  find exposed .env files  ' });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.jobs[0]?.argv).toEqual(['python3', 'run.py', '--target', '{target}', '--prompt', 'find exposed .env files', '--out', '/out']);
+    await orch.idle();
+    const job = orch.get(1);
+    expect(job).toMatchObject({ status: 'succeeded' });
+    expect(job?.argv).toEqual(['python3', 'run.py', '--target', 'example.com', '--prompt', 'find exposed .env files', '--out', '/out']);
+    expect(rt.created[0]?.body.Env).toContain('PDCP_API_KEY=k-123');
+    expect(JSON.stringify(job)).not.toContain('k-123');
+  });
+
+  test('a missing prompt, a bad one, or a prompt for a tool without {prompt}: no job, no scope decision', () => {
+    const { db, orch } = withAi();
+    const before = db.select().from(scopeLog).all().length;
+    expect(orch.enqueue('ai-tool', DOMAIN, { confirmActive: true })).toMatchObject({ ok: false, code: 'bad-prompt', error: 'ai-tool needs a prompt' });
+    expect(orch.enqueue('ai-tool', DOMAIN, { confirmActive: true, prompt: 'two\nlines' })).toMatchObject({ ok: false, code: 'bad-prompt' });
+    expect(orch.enqueue('subfinder', DOMAIN, { prompt: 'find things' })).toMatchObject({ ok: false, code: 'bad-prompt', error: 'subfinder does not take a prompt' });
+    expect(db.select().from(jobs).all()).toHaveLength(0);
+    expect(db.select().from(scopeLog).all()).toHaveLength(before);
+  });
+
+  test('without the key on the server the job fails at start, naming the variable; no container is created', async () => {
+    const { rt, orch } = withAi(() => undefined);
+    orch.enqueue('ai-tool', DOMAIN, { confirmActive: true, prompt: 'find exposed .env files' });
+    await orch.idle();
+    expect(orch.get(1)).toMatchObject({ status: 'failed', error: 'REDWHALE_PDCP_API_KEY is not set on the server: ai-tool needs it' });
+    expect(rt.created).toHaveLength(0);
+  });
+
+  test('a group run leaves prompt tools out', async () => {
+    const { rt, orch } = withAi();
+    const result = orch.enqueueGroup('subdomain', DOMAIN, { confirmActive: true });
+    expect(result.ok && result.jobs.map((j) => j.tool)).toEqual(['subfinder']);
+    await orch.idle();
+    expect(rt.created.map((s) => s.body.Labels['redwhale.tool'])).toEqual(['subfinder']);
+  });
+
+  test('a group of prompt tools only is refused with the reason', () => {
+    const { orch } = setup(undefined, { catalog: catalog([AI]) });
+    expect(orch.enqueueGroup('subdomain', DOMAIN, { confirmActive: true })).toMatchObject({ ok: false, code: 'prompt-tools-only' });
+  });
+
+  test('queuedPrompt refuses a job whose tool definition changed since it was queued', () => {
+    expect(queuedPrompt(AI, { argv: ['python3', 'run.py', '--target', '{target}', '--prompt', 'p r o m p t', '--out', '/out'] })).toBe('p r o m p t');
+    expect(() => queuedPrompt(AI, { argv: null })).toThrow(/changed since/);
+    expect(() => queuedPrompt(AI, { argv: ['python3', 'other.py', '--target', '{target}', '--prompt', 'p', '--out', '/out'] })).toThrow(/changed since/);
+    expect(queuedPrompt(def('subfinder'), { argv: null })).toBeUndefined();
   });
 });

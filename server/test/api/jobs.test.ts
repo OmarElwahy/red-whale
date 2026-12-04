@@ -67,7 +67,7 @@ describe('GET /api/tools and /api/runner/status', () => {
       { name: 'subdomain', label: 'subdomain enumeration', image: IMAGE, imageStatus: 'built', tools: ['subfinder', 'assetfinder', 'findomain', 'crtsh'] },
       { name: 'tls', label: 'TLS checks', image: catalog.imageRef('tls'), imageStatus: 'missing', tools: ['testssl'] },
       { name: 'urls', label: 'URL discovery', image: catalog.imageRef('urls'), imageStatus: 'missing', tools: ['gau', 'katana'] },
-      { name: 'vuln', label: 'Vulnerability scanning', image: catalog.imageRef('vuln'), imageStatus: 'missing', tools: ['nuclei'] },
+      { name: 'vuln', label: 'Vulnerability scanning', image: catalog.imageRef('vuln'), imageStatus: 'missing', tools: ['nuclei', 'nuclei-ai'] },
     ]);
     expect(tools.tools.find((t) => t.name === 'httpx')).toMatchObject({
       mode: 'active',
@@ -90,6 +90,7 @@ describe('GET /api/tools and /api/runner/status', () => {
       ['gau', 'passive', ['domain', 'subdomain']],
       ['katana', 'active', ['url']],
       ['nuclei', 'active', ['url']],
+      ['nuclei-ai', 'intrusive', ['url']],
     ]);
     expect(tools.tools.find((t) => t.name === 'crtsh')?.external).toEqual(['crt.sh']);
     expect(tools.tools.find((t) => t.name === 'katana')).toMatchObject({

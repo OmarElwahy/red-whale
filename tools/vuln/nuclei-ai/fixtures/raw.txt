@@ -1,0 +1,49 @@
+### RED WHALE nuclei-ai: prompt
+Detect an exposed Laravel .env file at /.env that contains APP_KEY or DB_PASSWORD lines
+### RED WHALE nuclei-ai: template RedWhaleFixture000000000001 964
+id: laravel-env-file-exposure
+
+info:
+  name: Laravel .env File Exposure
+  author: projectdiscovery
+  severity: high
+  description: |
+    Detects an exposed Laravel .env file at /.env that discloses sensitive
+    application configuration secrets such as APP_KEY or DB_PASSWORD.
+  tags: exposure,laravel,env,config,secrets
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/.env"
+
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+
+      - type: regex
+        part: body
+        condition: or
+        regex:
+          - '(?m)^APP_KEY=[^\r\n]+'
+          - '(?m)^DB_PASSWORD=[^\r\n]*'
+
+      - type: regex
+        part: body
+        condition: or
+        regex:
+          - '(?m)^APP_ENV=[^\r\n]*'
+          - '(?m)^APP_NAME=[^\r\n]*'
+          - '(?m)^DB_DATABASE=[^\r\n]*'
+
+    extractors:
+      - type: regex
+        part: body
+        name: app_key
+        group: 1
+        regex:
+          - '(?m)^APP_KEY=(.+)$'
+### RED WHALE nuclei-ai: nuclei output
+{"template":"pdcp/RedWhaleFixture000000000001.yaml","template-id":"laravel-env-file-exposure","template-path":"/tmp/tpl/pdcp/RedWhaleFixture000000000001.yaml","info":{"name":"Laravel .env File Exposure","author":["projectdiscovery"],"tags":["exposure","laravel","env","config","secrets"],"description":"Detects an exposed Laravel .env file at /.env that discloses sensitive\napplication configuration secrets such as APP_KEY or DB_PASSWORD.\n","severity":"high"},"extractor-name":"app_key","type":"http","host":"lab.northwind.example","port":"443","scheme":"https","url":"https://lab.northwind.example","matched-at":"https://lab.northwind.example/.env","extracted-results":["redwhale-lab-fake-app-key"],"ip":"172.29.250.10","timestamp":"2026-12-04T09:12:16.174136599Z","curl-command":"curl -X 'GET' -d '' -H 'Accept: */*' -H 'Accept-Language: en' -H 'User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_10_1) AppleWebKit/600.1.25 (KHTML, like Gecko) Version/8.0 Safari/600.1.25' 'https://lab.northwind.example/.env'","matcher-status":true}

@@ -1,0 +1,14 @@
+{
+  "name": "nuclei-ai",
+  "group": "vuln",
+  "label": "nuclei AI template",
+  "description": "nuclei -ai: ProjectDiscovery's cloud turns your prompt into a nuclei template (not reviewed by anyone), which is checked (HTTP only, only the URL) and run against the URL: matches become vulnerabilities, or technologies, under the URL they matched at.",
+  "mode": "intrusive",
+  "accepts": ["url"],
+  "argv": ["python3", "-I", "/opt/redwhale/vuln/nuclei-ai/run.py", "--target", "{target}", "--prompt", "{prompt}", "--out", "/out"],
+  "timeoutSec": 900,
+  "external": ["ProjectDiscovery cloud (api.projectdiscovery.io): gets your prompt, never the target, and keeps it with the generated template"],
+  "contacts": "runs a template generated from your prompt, NOT reviewed by anyone, against {target} after an automatic check (HTTP only, only {target}): any requests it makes, at most 5 a second for up to 12 minutes; no out-of-band callbacks; redirects are not followed",
+  "secrets": ["PDCP_API_KEY"],
+  "outputDir": "/out"
+}

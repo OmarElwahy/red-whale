@@ -1,8 +1,8 @@
 // Pure: a tool definition + a ScopedTarget → the exact container to create (docs/architecture.md §11).
 // The hardening lives here, as plain Engine API JSON, so every option is unit-tested without Docker.
-import { TARGETABLE_TYPES } from '@redwhale/shared';
+import { TARGETABLE_TYPES, promptProblem } from '@redwhale/shared';
 import { assertScoped, type ScopedTarget } from '../scope/authorize';
-import { TARGET_PLACEHOLDER, TARGET_TYPE_PLACEHOLDER, type ToolDef } from './defs';
+import { PROMPT_PLACEHOLDER, TARGET_PLACEHOLDER, TARGET_TYPE_PLACEHOLDER, secretEnvName, type ToolDef } from './defs';
 import { TOOLS_NETWORK } from './network';
 import type { ContainerSpec } from './runtime';
 
@@ -50,9 +50,26 @@ export function safeArgValue(value: string): string {
   return value;
 }
 
-/** The command as run: the template with the scoped target's value as the single `{target}` item. */
-export function buildArgv(def: ToolDef, target: ScopedTarget): string[] {
+/** The analyst's prompt as one argv item (trimmed), or ArgumentInjection with promptProblem's reason. */
+export function safePrompt(prompt: string): string {
+  const problem = promptProblem(prompt);
+  if (problem !== null) throw new ArgumentInjection(problem);
+  return prompt.trim();
+}
+
+/**
+ * The command as run: the template with the scoped target's value as the single `{target}` item, and the prompt as
+ * the `{prompt}` item for a tool that takes one (required then, refused otherwise).
+ */
+export function buildArgv(def: ToolDef, target: ScopedTarget, prompt?: string): string[] {
   assertScoped(target);
+  const wantsPrompt = def.argv.includes(PROMPT_PLACEHOLDER);
+  if (wantsPrompt && prompt === undefined) throw new ArgumentInjection(`${def.name} needs a prompt`);
+  if (!wantsPrompt && prompt !== undefined) throw new ArgumentInjection(`${def.name} does not take a prompt`);
+  if (def.argv.filter((a) => a === PROMPT_PLACEHOLDER).length > 1) {
+    throw new ArgumentInjection(`the argv template may have "${PROMPT_PLACEHOLDER}" at most once`);
+  }
+  const promptItem = prompt === undefined ? undefined : safePrompt(prompt);
   if (!def.accepts.includes(target.type)) throw new ArgumentInjection(`${def.name} does not accept ${target.type} targets`);
   if (def.argv.filter((a) => a === TARGET_PLACEHOLDER).length !== 1) {
     throw new ArgumentInjection(`the argv template must have "${TARGET_PLACEHOLDER}" exactly once`);
@@ -64,7 +81,33 @@ export function buildArgv(def: ToolDef, target: ScopedTarget): string[] {
   // The type comes from the node-type enum, so it can't carry anything; checked anyway (defence in depth).
   const type: string = target.type;
   if (!(TARGETABLE_TYPES as readonly string[]).includes(type)) throw new ArgumentInjection(`not a targetable node type: ${JSON.stringify(type)}`);
-  return def.argv.map((item) => (item === TARGET_PLACEHOLDER ? value : item === TARGET_TYPE_PLACEHOLDER ? type : item));
+  return def.argv.map((item) => {
+    if (item === TARGET_PLACEHOLDER) return value;
+    if (item === TARGET_TYPE_PLACEHOLDER) return type;
+    if (item === PROMPT_PLACEHOLDER && promptItem !== undefined) return promptItem;
+    return item;
+  });
+}
+
+/**
+ * The tool's secrets as container env entries ("NAME=value"), read with `lookup` (the server's REDWHALE_<NAME>).
+ * Throws MissingSecret naming the server variable, never a value. Values with a newline or NUL are refused (an
+ * env entry is one line).
+ */
+export class MissingSecret extends Error {
+  override name = 'MissingSecret';
+}
+export type SecretLookup = (serverEnvName: string) => string | undefined;
+export const processEnvSecrets: SecretLookup = (name) => process.env[name];
+
+export function secretEnv(def: ToolDef, lookup: SecretLookup): string[] {
+  return (def.secrets ?? []).map((name) => {
+    const from = secretEnvName(name);
+    const value = lookup(from)?.trim() ?? '';
+    if (value === '') throw new MissingSecret(`${from} is not set on the server: ${def.name} needs it`);
+    if (/[\0\r\n]/.test(value)) throw new MissingSecret(`${from} contains a line break or NUL`);
+    return `${name}=${value}`;
+  });
 }
 
 /** Container and volume name. The workspace prefix keeps two workspaces' job 12 apart. */
@@ -78,12 +121,16 @@ export interface SpecInput {
   image: string;
   jobId: string;
   workspaceId: string;
+  /** The analyst's prompt, for a tool with {prompt} in its argv. */
+  prompt?: string;
+  /** The tool's secrets ("NAME=value", from secretEnv): only in this container's Env, never anywhere else. */
+  secretEnv?: readonly string[];
   limits?: ResourceLimits;
 }
 
 /** The container for one job. Throws (ScopeViolation, ArgumentInjection) before anything is created. */
-export function containerSpec({ def, target, image, jobId, workspaceId, limits = DEFAULT_LIMITS }: SpecInput): ContainerSpec {
-  const argv = buildArgv(def, target);
+export function containerSpec({ def, target, image, jobId, workspaceId, prompt, secretEnv: secrets = [], limits = DEFAULT_LIMITS }: SpecInput): ContainerSpec {
+  const argv = buildArgv(def, target, prompt);
   const [program = '', ...args] = argv;
   const labels = { [LABEL_JOB]: jobId, [LABEL_WORKSPACE]: workspaceId, [LABEL_TOOL]: def.name };
   const volume = resourceName(workspaceId, jobId);
@@ -100,6 +147,7 @@ export function containerSpec({ def, target, image, jobId, workspaceId, limits =
         'HOME=/tmp',
         'PYTHONDONTWRITEBYTECODE=1',
         `REDWHALE_TOOL_TIMEOUT=${String(Math.max(5, def.timeoutSec - SCRIPT_TIMEOUT_MARGIN_SEC))}`,
+        ...secrets,
       ],
       WorkingDir: '/tmp',
       Labels: labels,

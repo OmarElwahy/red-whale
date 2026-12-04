@@ -1,0 +1,48 @@
+{
+  "target": "https://lab.northwind.example/",
+  "status": "success",
+  "errors": [],
+  "findings": [
+    {
+      "type": "url",
+      "value": "https://lab.northwind.example/.env",
+      "parent": {
+        "type": "url",
+        "value": "https://lab.northwind.example/"
+      },
+      "relation": "has_url",
+      "data": {
+        "source": "nuclei-ai"
+      }
+    },
+    {
+      "type": "vulnerability",
+      "value": "laravel-env-file-exposure",
+      "parent": {
+        "type": "url",
+        "value": "https://lab.northwind.example/.env"
+      },
+      "relation": "has_vulnerability",
+      "severity": "high",
+      "data": {
+        "template": "laravel-env-file-exposure",
+        "name": "Laravel .env File Exposure",
+        "matched_at": "https://lab.northwind.example/.env",
+        "extracted": [
+          "redw****-key"
+        ],
+        "tags": [
+          "config",
+          "env",
+          "exposure",
+          "laravel",
+          "secrets"
+        ],
+        "ai": true,
+        "prompt": "Detect an exposed Laravel .env file at /.env that contains APP_KEY or DB_PASSWORD lines",
+        "ai_template": "id: laravel-env-file-exposure\n\ninfo:\n  name: Laravel .env File Exposure\n  author: projectdiscovery\n  severity: high\n  description: |\n    Detects an exposed Laravel .env file at /.env that discloses sensitive\n    application configuration secrets such as APP_KEY or DB_PASSWORD.\n  tags: exposure,laravel,env,config,secrets\n\nhttp:\n  - method: GET\n    path:\n      - \"{{BaseURL}}/.env\"\n\n    matchers-condition: and\n    matchers:\n      - type: status\n        status:\n          - 200\n\n      - type: regex\n        part: body\n        condition: or\n        regex:\n          - '(?m)^APP_KEY=[^\\r\\n]+'\n          - '(?m)^DB_PASSWORD=[^\\r\\n]*'\n\n      - type: regex\n        part: body\n        condition: or\n        regex:\n          - '(?m)^APP_ENV=[^\\r\\n]*'\n          - '(?m)^APP_NAME=[^\\r\\n]*'\n          - '(?m)^DB_DATABASE=[^\\r\\n]*'\n\n    extractors:\n      - type: regex\n        part: body\n        name: app_key\n        group: 1\n        regex:\n          - '(?m)^APP_KEY=(.+)$'\n",
+        "ai_template_id": "RedWhaleFixture000000000001"
+      }
+    }
+  ]
+}
